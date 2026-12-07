@@ -4,7 +4,7 @@ import { createApi } from "../platform/api";
 import { errNotFound } from "../platform/errors";
 import { testDb, testRedis } from "../testutil";
 import { meHandler, sessionHandler, type WorkerCardFunc } from "./http";
-import { IdentityService } from "./service";
+import { IdentityService, isAdmin, type AdminRule } from "./service";
 import { devVerifier, firebaseVerifier, verifierFromConfig, type Token, type Verifier } from "./verifier";
 
 // fakeVerifier maps "tok:<uid>" to a fixed Token; extra holds explicit per-token overrides.
@@ -12,13 +12,13 @@ import { devVerifier, firebaseVerifier, verifierFromConfig, type Token, type Ver
 const fakeVerifier =
   (extra: Record<string, Partial<Token>> = {}): Verifier =>
   async (idToken) => {
-    if (extra[idToken]) return { uid: "", email: "", phone: "", name: "", picture: "", ...extra[idToken] };
+    if (extra[idToken]) return { uid: "", email: "", emailVerified: false, phone: "", name: "", picture: "", ...extra[idToken] };
     if (!idToken.startsWith("tok:") || idToken.length === 4) throw new Error("bad token");
     const uid = idToken.slice(4);
-    return { uid, email: `${uid}@x.test`, phone: "", name: `Name ${uid}`, picture: `https://img/${uid}` };
+    return { uid, email: `${uid}@x.test`, emailVerified: true, phone: "", name: `Name ${uid}`, picture: `https://img/${uid}` };
   };
 
-const newSvc = async (extra?: Record<string, Partial<Token>>) => new IdentityService(await testDb(), fakeVerifier(extra));
+const newSvc = async (extra?: Record<string, Partial<Token>>, rule?: () => AdminRule) => new IdentityService(await testDb(), fakeVerifier(extra), rule);
 const userCount = async (s: IdentityService) => (await s.db.query("SELECT count(*) AS n FROM users")).rows[0].n;
 const wantErr = (status: number, code: string) => expect.objectContaining({ status, code });
 
@@ -33,11 +33,13 @@ describe("session", () => {
   it("existing user keeps role", async () => {
     const s = await newSvc();
     const u1 = await s.session("tok:a", "worker");
-    for (const role of ["customer", "", "admin"]) {
+    for (const role of ["customer", ""]) {
       const u2 = await s.session("tok:a", role);
       expect(u2).toMatchObject({ id: u1.id, role: "worker" });
     }
     expect(await userCount(s)).toBe(1);
+    // Nobody can ask for the admin role, not even an existing user.
+    await expect(s.session("tok:a", "admin")).rejects.toEqual(wantErr(400, "bad_request"));
   });
 
   it.each(["", "admin"])("invalid role %j for a new user is 400", async (role) => {
@@ -93,6 +95,56 @@ describe("authenticate", () => {
   });
 });
 
+describe("admins", () => {
+  const tok = (t: Partial<Token>): Token => ({ uid: "u", email: "", emailVerified: false, phone: "", name: "", picture: "", ...t });
+
+  it("matches the phone number, the email in any case, and dev tokens only in dev mode", () => {
+    const rule = (authDev: boolean): AdminRule => ({ admins: ["+92 300 1234567", "Boss@Example.PK", "dev:admin-e2e", ""], authDev });
+    expect(isAdmin(rule(false), tok({ phone: "+923001234567" }), "jwt")).toBe(true);
+    expect(isAdmin(rule(false), tok({ phone: "+923001234568" }), "jwt")).toBe(false);
+    expect(isAdmin(rule(false), tok({ email: "boss@example.pk", emailVerified: true }), "jwt")).toBe(true);
+    expect(isAdmin(rule(false), tok({ email: " BOSS@example.pk ", emailVerified: true }), "jwt")).toBe(true);
+    expect(isAdmin(rule(false), tok({ email: "boss@example.pk.evil", emailVerified: true }), "jwt")).toBe(false);
+    // An email nobody confirmed is not proof of who signed in.
+    expect(isAdmin(rule(false), tok({ email: "boss@example.pk" }), "jwt")).toBe(false);
+    expect(isAdmin(rule(true), tok({ uid: "admin-e2e" }), "dev:admin-e2e")).toBe(true);
+    // Outside dev mode a dev name in the list has no effect.
+    expect(isAdmin(rule(false), tok({ uid: "admin-e2e" }), "dev:admin-e2e")).toBe(false);
+    expect(isAdmin(rule(true), tok({ uid: "admin-e2e2" }), "dev:admin-e2e2")).toBe(false);
+    // Empty claims never match an entry.
+    expect(isAdmin({ admins: [""], authDev: true }, tok({}), "")).toBe(false);
+    expect(isAdmin({ admins: [], authDev: true }, tok({ phone: "+923001234567" }), "jwt")).toBe(false);
+  });
+
+  it("is decided from the setting on every request, whatever role was picked", async () => {
+    const rule: AdminRule = { admins: ["+923001234567"], authDev: false };
+    const s = await newSvc({ "phone-tok": { uid: "boss", phone: "+923001234567" } }, () => rule);
+    const u = await s.session("phone-tok", "customer");
+    expect(u.role).toBe("admin");
+    expect((await s.db.query("SELECT role FROM users WHERE id = $1", [u.id])).rows[0].role).toBe("customer");
+    expect(await s.authenticate("phone-tok")).toEqual({ userId: u.id, role: "admin" });
+    expect(await s.adminIds()).toEqual([u.id]);
+    // Removed from the setting: back to the stored role at the next request.
+    rule.admins = [];
+    expect(await s.authenticate("phone-tok")).toEqual({ userId: u.id, role: "customer" });
+    expect((await s.session("phone-tok", "")).role).toBe("customer");
+    expect(await s.adminIds()).toEqual([]);
+  });
+
+  it("adminIds finds users by phone, email and, in dev mode, dev token", async () => {
+    const rule: AdminRule = { admins: [], authDev: true };
+    const s = await newSvc({ ph: { uid: "ph", phone: "+923001112223" } }, () => rule);
+    const byPhone = (await s.session("ph", "worker")).id;
+    const byEmail = (await s.session("tok:mail", "worker")).id; // email mail@x.test
+    const byDev = (await s.session("tok:admin-e2e", "customer")).id; // firebase_uid admin-e2e
+    await s.session("tok:other", "worker");
+    rule.admins = ["+92 300 1112223", "MAIL@x.test", "dev:admin-e2e"];
+    expect((await s.adminIds()).sort()).toEqual([byPhone, byEmail, byDev].sort());
+    rule.authDev = false;
+    expect((await s.adminIds()).sort()).toEqual([byPhone, byEmail].sort());
+  });
+});
+
 describe("basics, users, setName", () => {
   it("works", async () => {
     const s = await newSvc();
@@ -116,7 +168,7 @@ async function routes(s: IdentityService, card: WorkerCardFunc = async () => nul
   const withApi = createApi({ redis: () => rdb, authenticate: (t) => s.authenticate(t), perIP: limits.perIP, userLimits: [limits.writes] });
   return {
     session: withApi(sessionHandler(s, card), { limits: [limits.session] }),
-    me: withApi(meHandler(s, card), { auth: true }),
+    me: withApi(meHandler(s, card), { auth: true, anyRole: true }),
   };
 }
 
@@ -206,6 +258,17 @@ describe("HTTP", () => {
     });
     await check(await failing.session(req("POST", "/api/auth/session", "tok:a", `{"role":"worker"}`)), 500, "internal");
     await check(await failing.me(req("GET", "/api/me", "tok:a")), 500, "internal");
+  });
+
+  it("an admin is told so, without a worker card", async () => {
+    const s = await newSvc({}, () => ({ admins: ["a@x.test"], authDev: false }));
+    const r = await routes(s, async () => ({ id: 1 }));
+    // The role picked at sign-up is kept in the table; the answer says admin.
+    let body = await check(await r.session(req("POST", "/api/auth/session", "tok:a", `{"role":"worker"}`)), 200);
+    expect(body).toMatchObject({ user: { role: "admin" }, worker: null });
+    body = await check(await r.me(req("GET", "/api/me", "tok:a")), 200);
+    expect(body).toMatchObject({ user: { role: "admin", email: "a@x.test" }, worker: null });
+    await check(await r.session(req("POST", "/api/auth/session", "tok:a", `{"role":"admin"}`)), 400, "bad_request");
   });
 
   it("POST /api/auth/session is limited to 120 a minute per IP", async () => {

@@ -60,8 +60,14 @@ All AI is plain HTTP (`fetch`) from `src/server/ai`. No Python service: we call 
 - **SMS limit:** the Firebase project sends at most 10 SMS a day. The demo worker and customer use **Firebase test phone numbers** (console → Authentication → Sign-in method → Phone → test numbers, fixed code, no SMS sent); Google and email cover everyone else when the quota is used up. Say this in the README.
 - **Setup (once, in the Firebase console):** create the project, enable the Phone, Google and Email/Password providers, add the test phone numbers, copy the web config into `.env`. For the phone demo, add the tunnel's domain under Authentication → Settings → Authorized domains, or Google sign-in will be refused.
 
+**Admins and identity checks**
+- **Admin rule:** `ADMINS` lists phone numbers and/or emails (with `AUTH_DEV=1` also dev tokens such as `dev:admin-e2e`). On every authenticated request the verified token's phone or confirmed email (case-insensitive, spaces ignored; an unconfirmed email never counts) is matched against it; a match makes the role `admin`, whatever is stored. Removing someone takes effect at their next request. `role: "admin"` in `/auth/session` is **400**. `withApi({ admin: true })` lets only admins in; every other `auth` route refuses admins with **403** (`GET /me` allows any role), so admins cannot post problems, book or chat, and search never lists them.
+- **CNIC at rest:** AES-256-GCM (`node:crypto`), random 12-byte IV per value, auth tag stored (`iv ‖ tag ‖ ciphertext`). Keys come from `CNIC_KEY` (32 bytes, base64) by HKDF-SHA-256 with separate labels for encryption and for the duplicate check (HMAC-SHA-256 of the 13 digits, unique index). Only the last 4 digits are stored in clear. No key: submission is **503**; in dev mode with no key a fixed development key is used and a warning is logged at startup. The number is never logged, never in an error, never sent to the AI gateway, and returned in full only by `GET /admin/identity-checks/{id}`.
+- **Card photo:** JPEG/PNG/WebP checked by content, at most 8 MB, stored under `PRIVATE_DIR/cnic/<random>`, never under `/media`. Served only by the admin photo route with the stored type, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. A resubmission deletes the old file. Submissions are limited to 5 an hour per user.
+- Submissions and decisions are logged as `identity check: worker <id> submitted a card` / `... verified|rejected (<reason>) by admin <id>`.
+
 **Module rule (modular monolith)**
-- `src/server/{identity,workers,jobs,problems,reviews}`; each exposes one `Service` class. Modules talk only through `Service` methods; `src/server/app.ts` builds them and wires their dependencies.
+- `src/server/{identity,workers,verification,jobs,problems,reviews}`; each exposes one `Service` class. Modules talk only through `Service` methods; `src/server/app.ts` builds them and wires their dependencies.
 - Each module owns its tables. One documented exception: the view `available_workers` reads `jobs`.
 - `src/server/ai` is the AI gateway client. `src/server/platform` holds config, db, redis, auth, rate limits, media upload, errors and the queue client. `src/server/tasks` holds the BullMQ handlers and the worker.
 - `src/app` holds the pages and the API route files; `src/screens` and `src/components` the UI; `src/lib` the browser-side API client, Firebase sign-in and helpers.
@@ -78,14 +84,15 @@ All AI is plain HTTP (`fetch`) from `src/server/ai`. No Python service: we call 
 ## API contract
 
 Base `/api`. JSON unless marked multipart. Auth: `Authorization: Bearer <Firebase ID token>` on every endpoint.
-Errors: `{ "error": "code", "message": "..." }` with 400 / 401 / 403 / 404 / 409 / 429.
+Errors: `{ "error": "code", "message": "..." }` with 400 / 401 / 403 / 404 / 409 / 429 / 503. `/admin/*` routes: 401 signed out, 403 `forbidden` for anyone but an admin.
 
 ```ts
 type Trade = 'electrician' | 'plumber' | 'ac_technician' | 'carpenter' | 'mechanic';
 type Urgency = 'now' | 'today' | 'flexible';
 type JobStatus = 'requested' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled';
 
-type User = { id: number; email: string | null; phone: string | null; role: 'worker' | 'customer'; name: string | null; photo_url: string | null };
+type User = { id: number; email: string | null; phone: string | null; role: 'worker' | 'customer' | 'admin'; name: string | null; photo_url: string | null };
+                                      // 'admin' comes from ADMINS, never from sign-up
 
 type OnboardField = 'name' | 'trade' | 'area' | 'years_exp';
 type OnboardAnswer = {                // AI reading of one spoken answer; nothing is saved yet
@@ -101,6 +108,7 @@ type WorkerCard = {
   photo_url: string | null; intro_audio_url: string | null;
   is_online: boolean; available: boolean; distance_km: number | null;
   rating_avg: number | null; jobs_done: number; trust_summary: string | null; tags: string[];
+  verified: boolean;                  // identity (CNIC) checked; nothing else about the check is exposed
 };
 type PriceRange = { low: number; high: number; sample: number } | null;
 type RatingParts = { quality: number; punctuality: number; price: number };   // stars 1 to 5, or their averages
@@ -127,6 +135,14 @@ type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | '
                  suggested_price: number | null;
                  offer_price: number | null; offer_status: 'pending' | 'accepted' | 'rejected' | null;
                  created_at: string };
+
+type CheckStatus = 'none' | 'pending' | 'verified' | 'rejected';
+type CheckReason = 'photo_unclear' | 'number_mismatch' | 'not_cnic';
+type OwnCheck = { available: boolean; status: CheckStatus; cnic_masked: string | null;   // *****-****567-1
+                  reason: CheckReason | null; submitted_at: string | null; decided_at: string | null };
+type PendingCheck = { worker_id: number; name: string; trade: Trade; area: string | null; submitted_at: string };
+type AdminCheck = PendingCheck & { status: 'pending' | 'verified' | 'rejected'; cnic: string | null;   // 12345-1234567-1
+                  has_photo: boolean; reason: CheckReason | null; decided_at: string | null };
 ```
 
 | Method | Path | Body | Returns |
@@ -146,6 +162,12 @@ type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | '
 | POST | `/jobs/{id}/offers/{message_id}/accept` | — | `Job` (now `confirmed`), or **409 `worker_busy`** |
 | POST | `/jobs/{id}/offers/{message_id}/reject` | — | `Message` |
 | POST | `/jobs/{id}/status` | `{status: 'in_progress' \| 'completed' \| 'cancelled', code?}` | `Job`. `in_progress` is worker only and needs `code`, the job's start code: wrong or missing → **400 `wrong_code`**; after 5 tries → **429 `too_many_attempts`** until the bucket refills |
+| GET | `/workers/me/verification` | — | `OwnCheck` (worker only) |
+| POST | `/workers/me/verification` | multipart `cnic` (13 digits, dashes allowed), `photo` | `OwnCheck` (worker only, 5 an hour). **400** `invalid_cnic`, `invalid_photo`, `photo_too_large`; **409** `cnic_taken` (another account has it; whose is never said), `already_submitted`, `already_verified`; **503** `verification_unavailable` |
+| GET | `/admin/identity-checks` | — | `PendingCheck[]`, oldest first (admin only) |
+| GET | `/admin/identity-checks/{worker_id}` | — | `AdminCheck` (admin only) |
+| GET | `/admin/identity-checks/{worker_id}/photo` | — | The card photo (admin only, `no-store`, `nosniff`) |
+| POST | `/admin/identity-checks/{worker_id}/decision` | `{decision: 'verified' \| 'rejected', reason?}` | `AdminCheck`. `reason` is required for `rejected`. Not waiting → **409** `not_pending` |
 | POST | `/jobs/{id}/review` | multipart: `quality`, `punctuality`, `price` (each 1 to 5, all required), optional `audio`, optional `body` | `Review` |
 
 Also `GET /api/healthz` (no auth): `200` with the Postgres and Redis status, `503` when either is down.

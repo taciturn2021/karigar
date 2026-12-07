@@ -1,9 +1,13 @@
 // The whole demo across both roles through the real route files, the withApi wrapper (rate limits
 // and dev-token auth), the app wiring, Postgres and Redis.
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as adminChecks from "@/app/api/admin/identity-checks/route";
+import * as adminCheck from "@/app/api/admin/identity-checks/[id]/route";
+import * as adminDecision from "@/app/api/admin/identity-checks/[id]/decision/route";
+import * as adminPhoto from "@/app/api/admin/identity-checks/[id]/photo/route";
 import * as authSession from "@/app/api/auth/session/route";
 import * as jobDetail from "@/app/api/jobs/[id]/route";
 import * as jobMessages from "@/app/api/jobs/[id]/messages/route";
@@ -17,6 +21,8 @@ import * as problemsRoute from "@/app/api/problems/route";
 import * as workerDetail from "@/app/api/workers/[id]/route";
 import * as workersMe from "@/app/api/workers/me/route";
 import * as workersOnline from "@/app/api/workers/me/online/route";
+import * as workersVerification from "@/app/api/workers/me/verification/route";
+import * as mediaRoute from "@/app/media/[...path]/route";
 import * as workersRoot from "@/app/api/workers/route";
 import { queue, taskQueue } from "./app";
 import { db } from "./platform/db";
@@ -33,6 +39,7 @@ const routes: [string, Mod][] = [
   ["/api/workers", workersRoot],
   ["/api/workers/me", workersMe],
   ["/api/workers/me/online", workersOnline],
+  ["/api/workers/me/verification", workersVerification],
   ["/api/workers/:id", workerDetail],
   ["/api/jobs", jobsRoot],
   ["/api/jobs/:id", jobDetail],
@@ -41,12 +48,23 @@ const routes: [string, Mod][] = [
   ["/api/jobs/:id/offers/:message_id/reject", offerReject],
   ["/api/jobs/:id/status", jobStatus],
   ["/api/jobs/:id/review", jobReview],
+  ["/api/admin/identity-checks", adminChecks],
+  ["/api/admin/identity-checks/:id", adminCheck],
+  ["/api/admin/identity-checks/:id/photo", adminPhoto],
+  ["/api/admin/identity-checks/:id/decision", adminDecision],
 ];
 
 type Handler = (req: Request, rc: { params: Promise<Record<string, string>> }) => Promise<Response>;
 
 // call sends body as JSON, or as multipart when it is FormData, and parses the JSON answer.
 async function call(method: string, target: string, token: string, body?: unknown): Promise<{ status: number; body: any }> {
+  const res = await send(method, target, token, body);
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+// send is call without reading the answer.
+async function send(method: string, target: string, token: string, body?: unknown): Promise<Response> {
   const url = new URL("http://x" + target);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = "Bearer " + token;
@@ -62,9 +80,7 @@ async function call(method: string, target: string, token: string, body?: unknow
     if (!params) continue;
     const h = mod[method] as Handler | undefined;
     if (!h) throw new Error(`${method} ${url.pathname}: method not exported`);
-    const res = await h(new Request(url, { method, headers, body: b }), { params: Promise.resolve(params) });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null };
+    return h(new Request(url, { method, headers, body: b }), { params: Promise.resolve(params) });
   }
   throw new Error(`no route for ${url.pathname}`);
 }
@@ -89,8 +105,15 @@ beforeAll(async () => {
   // The app reads its settings from the environment when the pool and clients are first created.
   process.env.DATABASE_URL = s.url;
   process.env.REDIS_ADDR = process.env.TEST_REDIS_ADDR;
-  process.env.MEDIA_DIR = mkdtempSync(path.join(tmpdir(), "app-"));
+  // The public media folder and the private one side by side, as in Docker (/media and /private).
+  const dir = mkdtempSync(path.join(tmpdir(), "app-"));
+  process.env.MEDIA_DIR = path.join(dir, "media");
+  process.env.PRIVATE_DIR = path.join(dir, "private");
+  mkdirSync(process.env.MEDIA_DIR);
   process.env.AUTH_DEV = "1";
+  // No CNIC_KEY: dev mode uses the fixed development key.
+  delete process.env.CNIC_KEY;
+  process.env.ADMINS = "dev:t-admin";
   delete process.env.FIREBASE_PROJECT_ID;
   // The app's client uses Redis DB 0, which no other test file touches; start it empty.
   await redis().flushdb();
@@ -238,5 +261,152 @@ describe("app", () => {
     // New jobs have their own bucket (50 per 10 minutes).
     for (let i = 0; i < 50; i++) expect((await call("POST", "/api/jobs", tok, {})).status, `job ${i + 1}`).toBe(400);
     must(await call("POST", "/api/jobs", tok, {}), 429, "51st job");
+  });
+
+  // The admin role and identity checks through the real routes. CNIC = the worker's number.
+  it("admins and identity checks", async () => {
+    const CNIC = "3740512345673";
+    const admin = "dev:t-admin";
+    const wTok = "dev:id-worker";
+    const cTok = "dev:id-customer";
+    const forbidden = { error: "forbidden", message: "not allowed" };
+
+    // --- Nobody can ask to be an admin; a listed person is one whatever they pick.
+    must(await call("POST", "/api/auth/session", "dev:t-hopeful", { role: "admin" }), 400, "admin role from the client");
+    let obj = must(await call("POST", "/api/auth/session", admin, { role: "customer" }), 200, "admin session");
+    expect(obj).toMatchObject({ user: { role: "admin" }, worker: null });
+    const adminId: number = obj.user.id;
+    expect(must(await call("GET", "/api/me", admin), 200, "admin /me").user.role).toBe("admin");
+
+    must(await call("POST", "/api/auth/session", wTok, { role: "worker" }), 200, "worker session");
+    const workerId: number = must(
+      await call("PUT", "/api/workers/me", wTok, { name: "Saleem", trade: "electrician", area: "G-10", lat: 33.6844, lng: 73.0145 }),
+      200,
+      "profile",
+    ).id;
+    must(await call("PUT", "/api/workers/me/online", wTok, { is_online: true }), 200, "online");
+    must(await call("POST", "/api/auth/session", cTok, { role: "customer" }), 200, "customer session");
+
+    // --- Security 6: admin routes are for admins only (401 signed out, 403 for anyone else) ...
+    const adminRoutes: [string, string, unknown?][] = [
+      ["GET", "/api/admin/identity-checks"],
+      ["GET", `/api/admin/identity-checks/${workerId}`],
+      ["GET", `/api/admin/identity-checks/${workerId}/photo`],
+      ["POST", `/api/admin/identity-checks/${workerId}/decision`, { decision: "verified" }],
+    ];
+    for (const [method, target, body] of adminRoutes) {
+      expect(must(await call(method, target, "", body), 401, `${target} signed out`).error).toBe("unauthorized");
+      for (const tok of [wTok, cTok]) expect(must(await call(method, target, tok, body), 403, `${target} as ${tok}`)).toEqual(forbidden);
+    }
+    // ... and admins cannot post problems, book, chat, or act as a worker.
+    for (const [method, target, body] of [
+      ["POST", "/api/problems", form({ text: "leak" })],
+      ["POST", "/api/jobs", {}],
+      ["GET", "/api/jobs"],
+      ["POST", "/api/jobs/1/messages", { kind: "text", body: "hi" }],
+      ["GET", "/api/workers?trade=electrician"],
+      ["GET", `/api/workers/${workerId}`],
+      ["PUT", "/api/workers/me/online", { is_online: true }],
+      ["GET", "/api/workers/me/verification"],
+      ["POST", "/api/workers/me/verification", form({ cnic: CNIC })],
+    ] as [string, string, unknown?][]) {
+      expect(must(await call(method, target, admin, body), 403, `admin ${method} ${target}`)).toEqual(forbidden);
+    }
+    // Only the worker submits for their own profile.
+    must(await call("POST", "/api/workers/me/verification", cTok, form({ cnic: CNIC })), 403, "customer submits");
+
+    // --- The worker submits; the card shows no badge yet.
+    let card = must(await call("GET", `/api/workers/${workerId}`, cTok), 200, "detail before").verified;
+    expect(card).toBe(false);
+    expect(must(await call("GET", "/api/workers/me/verification", wTok), 200, "own before")).toMatchObject({ available: true, status: "none" });
+    const photo = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const fd = new FormData();
+    fd.append("cnic", "37405-1234567-3");
+    fd.append("photo", new Blob([photo]), "IMG_0001.jpg");
+    obj = must(await call("POST", "/api/workers/me/verification", wTok, fd), 200, "submit");
+    expect(obj).toMatchObject({ status: "pending", cnic_masked: "*****-****567-3" });
+
+    // --- The admin's list, the full number and the photo.
+    expect(must(await call("GET", "/api/admin/identity-checks", admin), 200, "list")).toEqual([
+      { worker_id: workerId, name: "Saleem", trade: "electrician", area: "G-10", submitted_at: obj.submitted_at },
+    ]);
+    expect(must(await call("GET", `/api/admin/identity-checks/${workerId}`, admin), 200, "view")).toMatchObject({ cnic: "37405-1234567-3", status: "pending", has_photo: true });
+    // Security 4: the photo only through the admin route, with the stored type, never cached or sniffed ...
+    const res = await send("GET", `/api/admin/identity-checks/${workerId}/photo`, admin);
+    expect(res.status).toBe(200);
+    expect(Object.fromEntries(["content-type", "cache-control", "x-content-type-options"].map((h) => [h, res.headers.get(h)]))).toEqual({
+      "content-type": "image/jpeg",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    });
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(photo);
+    // ... and never through /media, whatever the path trick.
+    const [file] = readdirSync(path.join(process.env.PRIVATE_DIR!, "cnic"));
+    const media = mediaRoute.GET as unknown as (req: Request, rc: { params: Promise<{ path: string[] }> }) => Promise<Response>;
+    for (const p of [
+      ["..", "private", "cnic", file],
+      ["%2e%2e", "private", "cnic", file],
+      ["..%2fprivate", "cnic", file],
+      ["..%2Fprivate%2Fcnic%2F" + file],
+      ["photo", "..", "..", "private", "cnic", file],
+      ["%252e%252e", "private", "cnic", file],
+      ["cnic", file],
+    ]) {
+      const r = await media(new Request("http://x/media/" + p.join("/")), { params: Promise.resolve({ path: p }) });
+      expect(r.status, p.join("/")).toBe(404);
+    }
+
+    // --- Security 5: nothing the worker (or a customer) can fetch holds the number or the photo.
+    const seen = [
+      await call("GET", "/api/me", wTok),
+      await call("GET", "/api/workers/me/verification", wTok),
+      await call("GET", `/api/workers/${workerId}`, wTok),
+      await call("GET", `/api/workers/${workerId}`, cTok),
+      await call("GET", "/api/workers?trade=electrician&lat=33.6844&lng=73.0145", cTok),
+    ].map((r) => JSON.stringify(r.body));
+    for (const text of seen) {
+      for (const leak of [CNIC, "37405-1234567", "3740512", file, "/photo", "identity-checks"]) expect(text).not.toContain(leak);
+    }
+
+    // --- The admin marks it verified (once): customers see the badge, and only the badge.
+    must(await call("POST", `/api/admin/identity-checks/${workerId}/decision`, admin, { decision: "rejected" }), 400, "rejected without a reason");
+    obj = must(await call("POST", `/api/admin/identity-checks/${workerId}/decision`, admin, { decision: "verified" }), 200, "decide");
+    expect(obj).toMatchObject({ status: "verified", reason: null });
+    must(await call("POST", `/api/admin/identity-checks/${workerId}/decision`, admin, { decision: "rejected", reason: "not_cnic" }), 409, "decide twice");
+    expect(must(await call("GET", "/api/admin/identity-checks", admin), 200, "list after")).toEqual([]);
+    card = must(await call("GET", `/api/workers/${workerId}`, cTok), 200, "detail after");
+    expect(card.verified).toBe(true);
+    const listed = must(await call("GET", "/api/workers?trade=electrician&lat=33.6844&lng=73.0145", cTok), 200, "search after");
+    expect(listed.find((c: { id: number }) => c.id === workerId)).toMatchObject({ verified: true });
+    expect(must(await call("GET", "/api/me", wTok), 200, "worker /me after").worker.verified).toBe(true);
+    expect(must(await call("GET", "/api/workers/me/verification", wTok), 200, "own after")).toMatchObject({ status: "verified" });
+    must(await call("POST", "/api/workers/me/verification", wTok, fd), 409, "resubmit when verified");
+    expect(adminId).toBeGreaterThan(0);
+
+    // --- An admin is never found as a worker; taken off ADMINS, they are a worker again at the next request.
+    const formerWorker = "dev:t-admin2";
+    must(await call("POST", "/api/auth/session", formerWorker, { role: "worker" }), 200, "second session");
+    const formerId: number = must(
+      await call("PUT", "/api/workers/me", formerWorker, { name: "Boss", trade: "electrician", area: "G-10", lat: 33.6844, lng: 73.0145 }),
+      200,
+      "second profile",
+    ).id;
+    must(await call("PUT", "/api/workers/me/online", formerWorker, { is_online: true }), 200, "second online");
+    const ids = async () => must(await call("GET", "/api/workers?trade=electrician&lat=33.6844&lng=73.0145", cTok), 200, "search").map((c: { id: number }) => c.id);
+    expect(await ids()).toContain(formerId);
+    process.env.ADMINS = "dev:t-admin, dev:t-admin2";
+    expect(await ids()).not.toContain(formerId);
+    expect(must(await call("GET", "/api/me", formerWorker), 200, "listed /me")).toMatchObject({ user: { role: "admin" }, worker: null });
+    process.env.ADMINS = "dev:t-admin";
+    expect(await ids()).toContain(formerId);
+    expect(must(await call("GET", "/api/me", formerWorker), 200, "unlisted /me").user.role).toBe("worker");
+    must(await call("GET", "/api/admin/identity-checks", formerWorker), 403, "unlisted admin route");
+
+    // --- Submissions are rate-limited per user: 5 an hour, whatever their outcome.
+    const rl = "dev:id-rl";
+    must(await call("POST", "/api/auth/session", rl, { role: "worker" }), 200, "rl session");
+    for (let i = 0; i < 5; i++) expect((await call("POST", "/api/workers/me/verification", rl, form({ cnic: "1" }))).status, `try ${i + 1}`).not.toBe(429);
+    must(await call("POST", "/api/workers/me/verification", rl, form({ cnic: "1" })), 429, "6th try");
+    must(await call("GET", "/api/workers/me/verification", rl), 200, "reading is not limited");
   });
 });

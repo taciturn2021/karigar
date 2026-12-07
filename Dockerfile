@@ -10,9 +10,9 @@ RUN npm run build
 
 FROM node:24-alpine
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 MEDIA_DIR=/media
-# The media volume inherits this owner on first start, so the app can write uploads.
-RUN mkdir -p /media && chown node:node /media
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 MEDIA_DIR=/media PRIVATE_DIR=/private
+# The media and private volumes inherit these owners on first start, so the app can write uploads.
+RUN mkdir -p /media /private && chown node:node /media /private && chmod 700 /private
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 # Static files (spoken prompts, pictures, icon); the standalone server does not copy them itself.

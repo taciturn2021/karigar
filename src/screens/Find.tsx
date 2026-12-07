@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import type MapPickerComponent from '../components/MapPicker'
 import { Task } from '../components/Task'
-import { Alert, Badge, Skeletons, StatePanel, Stepper, TeamBadge, TradeGrid, TradeIcon } from '../components/ui'
+import { Alert, Badge, Skeletons, StatePanel, Stepper, TeamBadge, TradeGrid, TradeIcon, VerifiedBadge } from '../components/ui'
 import type { Problem as Analysis, Trade, Urgency } from '../contract'
 import { api } from '../lib/api'
 import { useRecorder } from '../lib/audio'
@@ -266,7 +266,7 @@ export function WorkerList() {
               <Link key={w.id} className="worker-link" href={`/app/workers/${w.id}`}>
                 <div className="row">
                   <span className="avatar">{initials(w.name)}</span>
-                  <div className="grow"><h3>{w.name}</h3><p className="caption muted">{[t(tr.en, `${tr.ur} کا کام`), w.area].filter(Boolean).join(' · ')}</p><TeamBadge size={w.team_size} /></div>
+                  <div className="grow"><h3>{w.name}</h3><p className="caption muted">{[t(tr.en, `${tr.ur} کا کام`), w.area].filter(Boolean).join(' · ')}</p>{(w.verified || w.team_size > 1) && <div className="tags"><VerifiedBadge verified={w.verified} /><TeamBadge size={w.team_size} /></div>}</div>
                   <Icon name="ChevronRight" />
                 </div>
                 <div className="worker-meta">

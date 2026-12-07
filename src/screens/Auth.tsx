@@ -182,6 +182,7 @@ export function WorkerSignIn() {
   const [wrong, setWrong] = useState<Me | null>(null)
   async function finish() {
     const me = await signIn('worker', false)
+    if (me.user.role === 'admin') return (setMe(me), navigate('/app/admin'))
     if (me.user.role !== 'worker') return setWrong(me)
     setMe(me)
     navigate(me.worker ? '/app' : '/worker/onboard')
@@ -224,6 +225,7 @@ export function CustomerSignIn({ mode }: { mode: 'signin' | 'signup' }) {
   const signup = mode === 'signup'
   async function enter() {
     const me = await signIn('customer', false)
+    if (me.user.role === 'admin') return (setMe(me), navigate('/app/admin'))
     if (me.user.role !== 'customer') return setWrong(me)
     setMe(me)
     navigate(next)

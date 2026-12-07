@@ -50,7 +50,7 @@ export const FAKE_AUTH = !!DEV
  * keep=false returns the account without storing it, so a sign-in page can check the role first:
  * storing it sends the visitor straight on, because signed-in visitors skip the sign-in pages.
  */
-export async function signIn(role: User['role'], keep = true) {
+export async function signIn(role: Exclude<User['role'], 'admin'>, keep = true) {
   if (DEV) setDevUser(role)
   const next = await api.session(role)
   if (keep) set(next)
@@ -73,7 +73,7 @@ export function useRole(role: User['role']): Me | null {
   const ok = current?.user.role === role
   const back = location.pathname + location.search
   useEffect(() => {
-    // Signed out: sign in first. Signed in with the other role: back to their own app home.
+    // Signed out: sign in first (admins use the customer page). Signed in with another role: back to their own app home.
     if (!ok) navigate(current ? '/app' : role === 'worker' ? '/worker/login' : `/login?next=${encodeURIComponent(back)}`, true)
   }, [ok, role, back, current])
   return ok ? current : null

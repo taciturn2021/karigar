@@ -4,7 +4,7 @@
 -- Customers: firebase_uid 'seed-c1'..'seed-c8'.
 -- Jobs are only 'completed' or 'cancelled' so nobody is made unavailable.
 -- 8 workers work as a team (team_size 2 to 6); 4 completed jobs ran over several days, with
--- agreed_price as the daily rate.
+-- agreed_price as the daily rate. 27 workers are identity-verified (no stored number or photo).
 BEGIN;
 
 -- ---------------------------------------------------------------------------
@@ -107,6 +107,17 @@ JOIN (VALUES
   ('Bahria Town, Rawalpindi', 33.5200, 73.1000)
 ) AS a(area, lat, lng) ON a.area = w.area
 ON CONFLICT (user_id) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- 3b. Identity checks: 27 of 40 workers are verified (all but 3, 6, 9, ... 39). Seeded workers
+--     have no stored CNIC number or card photo, only the verified state.
+-- ---------------------------------------------------------------------------
+INSERT INTO identity_checks (worker_id, status, submitted_at, decided_at)
+SELECT u.id, 'verified', now() - (w.n + 30) * interval '1 day', now() - (w.n + 29) * interval '1 day'
+FROM seed_workers w
+JOIN users u ON u.firebase_uid = 'seed-' || w.n
+WHERE w.n % 3 <> 0
+ON CONFLICT (worker_id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- 4. Jobs (90 completed + 5 cancelled) and 5. reviews (one per completed job)

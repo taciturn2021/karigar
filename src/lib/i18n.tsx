@@ -21,11 +21,12 @@ function setLang(who: Who, lang: Lang) {
   listeners.forEach((l) => l())
 }
 
-/** Signed in: the account's role. Signed out: the worker pages count as a worker, anything else as a guest. */
+/** Signed in: the account's role (an admin keeps the customer's choice: both sign in on the customer page). Signed out: the worker pages count as a worker, anything else as a guest. */
 function useWho(): Who {
   const me = useMe()
   const path = usePathname()
-  return me?.user.role ?? whoAt(path)
+  const role = me?.user.role
+  return role === 'admin' ? 'customer' : (role ?? whoAt(path))
 }
 
 /** The visitor's own choice for their role; until they choose, workers get Urdu and customers and guests English. */

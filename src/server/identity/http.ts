@@ -7,8 +7,9 @@ import type { IdentityService, User } from "./service";
 // It is injected (see server/app.ts) so identity does not import workers.
 export type WorkerCardFunc = (userId: number) => Promise<unknown>;
 
+// An admin has no worker card, even if they once made a worker profile.
 async function me(u: User, workerCard: WorkerCardFunc): Promise<Response> {
-  return json(200, { user: u, worker: (await workerCard(u.id)) ?? null });
+  return json(200, { user: u, worker: u.role === "admin" ? null : ((await workerCard(u.id)) ?? null) });
 }
 
 // POST /api/auth/session {role}. Runs without auth because the user row may not exist yet.
@@ -31,7 +32,10 @@ export function sessionHandler(ids: IdentityService, workerCard: WorkerCardFunc)
   };
 }
 
-// GET /api/me (wrapped with auth: true).
+// GET /api/me (wrapped with auth: true and anyRole: true). The role is the one authenticate decided.
 export function meHandler(ids: IdentityService, workerCard: WorkerCardFunc): Handler<unknown> {
-  return async (_req, ctx) => me(await ids.get(mustPrincipal(ctx).userId), workerCard);
+  return async (_req, ctx) => {
+    const p = mustPrincipal(ctx);
+    return me({ ...(await ids.get(p.userId)), role: p.role }, workerCard);
+  };
 }

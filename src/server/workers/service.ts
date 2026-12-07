@@ -27,6 +27,7 @@ export type WorkerCard = {
   jobs_done: number;
   trust_summary: string | null;
   tags: string[];
+  verified: boolean; // identity (CNIC) checked by the team; nothing else about the check is shown
 };
 
 export type PriceRange = { low: number; high: number; sample: number };
@@ -89,6 +90,8 @@ export type WorkersDeps = {
   reviews: (workerId: number) => Promise<Review[] | null>;
   priceRange: (trade: string) => Promise<PriceRange | null>;
   extract: ExtractFunc | null; // null: no AI
+  verified: (workerIds: number[]) => Promise<Set<number>>; // which carry the "ID verified" badge
+  hidden: () => Promise<number[]>; // users never listed in search: admins
 };
 
 const runes = (s: string) => [...s].length;
@@ -112,7 +115,7 @@ function validate(inp: ProfileInput): void {
 // LEAST(1, ...) guards asin against float rounding just above 1. $1 = lat, $2 = lng.
 const haversine = `6371 * 2 * asin(least(1.0, sqrt(power(sin(radians(w.lat - $1::float8)/2),2) + cos(radians($1::float8))*cos(radians(w.lat))*power(sin(radians(w.lng - $2::float8)/2),2))))`;
 
-type CardRow = Omit<WorkerCard, "name" | "rating_avg" | "jobs_done" | "tags">;
+type CardRow = Omit<WorkerCard, "name" | "rating_avg" | "jobs_done" | "tags" | "verified">;
 
 // trimNil trims s and returns undefined when it is blank or longer than max characters.
 function trimNil(s: string | undefined, max: number): string | undefined {
@@ -214,12 +217,13 @@ export class WorkersService {
     return this.decorate(rows);
   }
 
-  // decorate fills name, photo and review stats for all cards in two batch calls.
+  // decorate fills name, photo, review stats and the verified badge for all cards in three batch calls.
   private async decorate(rows: CardRow[]): Promise<WorkerCard[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
     const basics = await this.d.users.basics(ids);
     const stats = await this.d.stats(ids);
+    const verified = await this.d.verified(ids);
     return rows.map((r) => {
       const b = basics.get(r.id);
       const st = stats.get(r.id);
@@ -239,12 +243,13 @@ export class WorkersService {
         jobs_done: st?.jobsDone ?? 0,
         trust_summary: r.trust_summary,
         tags: st?.tags ?? [],
+        verified: verified.has(r.id),
       };
     });
   }
 
   // search returns available workers (view available_workers only; never cached), nearest first.
-  // teamsOnly keeps workers who come with helpers (team_size > 1).
+  // teamsOnly keeps workers who come with helpers (team_size > 1). Admins are never listed.
   async search(trade: string, from: LatLng | null, radiusKm: number, teamsOnly = false): Promise<WorkerCard[]> {
     if (trade !== "" && !validTrade(trade)) throw badRequest("invalid trade");
     let where = "($3 = '' OR w.trade = $3)";
@@ -255,6 +260,11 @@ export class WorkersService {
       where += ` AND ${haversine} <= $4`;
       args.push(radiusKm);
       order = `${haversine}, w.user_id`;
+    }
+    const hidden = await this.d.hidden();
+    if (hidden.length > 0) {
+      args.push(hidden);
+      where += ` AND w.user_id <> ALL($${args.length + 2})`; // args start at $3
     }
     return this.queryCards("available_workers", from, where, args, order, 50);
   }

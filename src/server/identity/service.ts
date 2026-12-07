@@ -3,12 +3,13 @@ import type { Principal } from "../platform/auth";
 import { ApiError, badRequest, errNotFound, errUnauthorized } from "../platform/errors";
 import type { Token, Verifier } from "./verifier";
 
-// User is the API shape from docs/2-TRD.md.
+// User is the API shape from docs/2-TRD.md. role is "admin" for someone the ADMINS setting lists,
+// whatever they picked at sign-up (the stored role stays worker or customer).
 export type User = {
   id: number;
   email: string | null;
   phone: string | null;
-  role: "worker" | "customer";
+  role: Principal["role"];
   name: string | null;
   photo_url: string | null;
 };
@@ -20,11 +21,42 @@ export const errNoSession = new ApiError(401, "no_session", "call POST /api/auth
 
 const userCols = "id, email, phone, role, name, photo_url";
 
+// AdminRule is the part of the settings that says who is an admin (config() fits it).
+export type AdminRule = { admins: string[]; authDev: boolean };
+
+// adminList splits the ADMINS entries into phone numbers, lower-case emails and dev tokens. Spaces are
+// ignored. Dev tokens count only with AUTH_DEV=1.
+function adminList({ admins, authDev }: AdminRule) {
+  const phones: string[] = [];
+  const emails: string[] = [];
+  const devTokens: string[] = [];
+  for (const raw of admins) {
+    const e = raw.replace(/\s/g, "");
+    if (e.startsWith("dev:")) {
+      if (authDev && e.length > 4) devTokens.push(e);
+    } else if (e.includes("@")) emails.push(e.toLowerCase());
+    else if (e !== "") phones.push(e);
+  }
+  return { phones, emails, devTokens };
+}
+
+// isAdmin says whether a verified token belongs to someone ADMINS lists: by its phone number, its
+// confirmed email (case-insensitive), or, with AUTH_DEV=1, the dev token itself ("dev:admin-e2e").
+// An unconfirmed email never counts: anyone can open an email/password account under any address.
+export function isAdmin(rule: AdminRule, t: Token, idToken: string): boolean {
+  const { phones, emails, devTokens } = adminList(rule);
+  const phone = t.phone.replace(/\s/g, "");
+  const email = t.email.trim().toLowerCase();
+  return (phone !== "" && phones.includes(phone)) || (t.emailVerified && email !== "" && emails.includes(email)) || devTokens.includes(idToken);
+}
+
 // IdentityService maps Firebase accounts to rows in users.
 export class IdentityService {
   constructor(
     readonly db: pg.Pool,
     private readonly verifier: Verifier | null,
+    // Read on every call, so a change to ADMINS takes effect at the person's next request.
+    private readonly adminRule: () => AdminRule = () => ({ admins: [], authDev: false }),
   ) {}
 
   // verify returns the token's claims; a missing or bad token is 401 unauthorized.
@@ -43,7 +75,8 @@ export class IdentityService {
   }
 
   // authenticate resolves an ID token to the user's id and role. A valid token for an account
-  // that never called session gets 401 no_session.
+  // that never called session gets 401 no_session. The admin role is decided here on every request
+  // from the token and the ADMINS setting, never from the stored role.
   async authenticate(idToken: string): Promise<Principal> {
     const t = await this.verify(idToken);
     const { rows } = await this.db.query<{ id: number; role: Principal["role"] }>(
@@ -51,17 +84,31 @@ export class IdentityService {
       [t.uid],
     );
     if (!rows[0]) throw errNoSession;
-    return { userId: rows[0].id, role: rows[0].role };
+    return { userId: rows[0].id, role: isAdmin(this.adminRule(), t, idToken) ? "admin" : rows[0].role };
+  }
+
+  // adminIds returns the ids of the existing users ADMINS lists, so worker search can leave them out.
+  async adminIds(): Promise<number[]> {
+    const { phones, emails, devTokens } = adminList(this.adminRule());
+    if (phones.length + emails.length + devTokens.length === 0) return [];
+    // A dev token "dev:<uid>" signs in the user whose firebase_uid is <uid> (see devVerifier).
+    const { rows } = await this.db.query<{ id: number }>(
+      "SELECT id FROM users WHERE phone = ANY($1) OR lower(email) = ANY($2) OR firebase_uid = ANY($3)",
+      [phones, emails, devTokens.map((d) => d.slice(4))],
+    );
+    return rows.map((r) => r.id);
   }
 
   // session returns the user for idToken, creating it on first sign-in with the given role and the
   // name/photo (Google) or phone number (phone sign-in) from the token. role is ignored for an
-  // existing user.
+  // existing user, except that nobody can ask for "admin". Someone ADMINS lists comes back as admin.
   async session(idToken: string, role: string): Promise<User> {
+    if (role === "admin") throw badRequest("role must be worker or customer");
     const t = await this.verify(idToken);
+    const asAdmin = (u: User): User => (isAdmin(this.adminRule(), t, idToken) ? { ...u, role: "admin" } : u);
     const byUid = `SELECT ${userCols} FROM users WHERE firebase_uid = $1`;
     const existing = await this.db.query<User>(byUid, [t.uid]);
-    if (existing.rows[0]) return existing.rows[0];
+    if (existing.rows[0]) return asAdmin(existing.rows[0]);
     if (role !== "worker" && role !== "customer") throw badRequest("role must be worker or customer");
     // ON CONFLICT covers two first sign-ins racing (e.g. a double tap); the loser reads the winner's row.
     await this.db.query(
@@ -71,7 +118,7 @@ export class IdentityService {
       [t.uid, t.email, t.phone, role, t.name, t.picture],
     );
     const { rows } = await this.db.query<User>(byUid, [t.uid]);
-    return rows[0];
+    return asAdmin(rows[0]);
   }
 
   // get returns a user by id, or 404 not_found.

@@ -10,7 +10,7 @@ CREATE TABLE users (
   firebase_uid TEXT NOT NULL UNIQUE,   -- Firebase Auth user id; seeded users use 'seed-<n>'
   email      TEXT,
   phone      TEXT,                    -- E.164, from Firebase phone sign-in
-  role       TEXT NOT NULL CHECK (role IN ('worker','customer')),
+  role       TEXT NOT NULL CHECK (role IN ('worker','customer')),  -- 'admin' is never stored: it comes from ADMINS
   name       TEXT,                    -- prefilled from the Google account
   photo_url  TEXT,                    -- prefilled from the Google account
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -84,6 +84,25 @@ CREATE TABLE reviews (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- A worker's identity check (CNIC), one row per worker. The number is stored only encrypted; seeded
+-- workers are verified with no number or photo.
+CREATE TABLE identity_checks (
+  worker_id    BIGINT PRIMARY KEY REFERENCES worker_profiles(user_id),
+  status       TEXT NOT NULL CHECK (status IN ('pending','verified','rejected')),
+  cnic_enc     BYTEA,             -- AES-256-GCM: 12-byte IV, 16-byte auth tag, then the ciphertext
+  cnic_lookup  BYTEA UNIQUE,      -- keyed HMAC-SHA-256 of the 13 digits: one CNIC, one worker; cleared when not accepted
+  cnic_last4   TEXT CHECK (cnic_last4 ~ '^[0-9]{4}$'),  -- for the masked number shown to the worker
+  photo_file   TEXT,              -- random file name in PRIVATE_DIR/cnic, never under /media
+  photo_type   TEXT CHECK (photo_type IN ('image/jpeg','image/png','image/webp')),  -- from the file's content
+  reason       TEXT CHECK (reason IN ('photo_unclear','number_mismatch','not_cnic')),
+  submitted_at TIMESTAMPTZ,
+  decided_at   TIMESTAMPTZ,
+  decided_by   BIGINT REFERENCES users(id),  -- the admin who decided
+  CHECK (status <> 'pending' OR (cnic_enc IS NOT NULL AND cnic_lookup IS NOT NULL AND photo_file IS NOT NULL)),
+  CHECK ((status = 'rejected') = (reason IS NOT NULL))
+);
+CREATE INDEX ON identity_checks (submitted_at) WHERE status = 'pending';
+
 -- Availability is derived, never stored.
 CREATE VIEW available_workers AS
   SELECT w.* FROM worker_profiles w
@@ -96,4 +115,5 @@ CREATE VIEW available_workers AS
 - A user edits only their own profile; only the two parties of a job can read it or post to it.
 - Only the *other* party can accept an offer. Accepting sets `start_code`. Only the worker moves `confirmed → in_progress → completed`, and `in_progress` needs the start code, which only the customer is ever sent.
 - `jobs.days` is set when the job is created and never updated. On a multi-day job `agreed_price` is the daily rate; the API adds `total_price = agreed_price × days`. A worker with a team (`team_size > 1`) still holds at most one active job, for the whole job.
+- Only the worker submits their own identity check; only admins read the full number, see the photo and decide, and only a `pending` check can be decided. "Not accepted" clears `cnic_lookup` so the number can be used again. `identity_checks` belongs to the `verification` module; workers reads `verified` through it.
 - Only the job's customer can review, and only when status is `completed`. The overall rating of a review is the average of its three ratings; it is computed, not stored.

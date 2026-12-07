@@ -25,14 +25,18 @@ const TITLES: [path: string, en: string, ur: string][] = [
   ['/app/jobs/:id/review', 'Leave a review', 'ریویو دیں'],
   ['/app/profile', 'Profile', 'پروفائل'],
   ['/app/profile/edit', 'Edit profile', 'پروفائل بدلیں'],
+  ['/app/admin', 'Admin', 'ایڈمن'],
 ]
 
 /**
  * Where an app address (/app/...) sends the visitor instead, or null to show it:
- * signed out to sign-in (coming back afterwards), a worker without a profile to onboarding.
+ * signed out to sign-in (coming back afterwards), a worker without a profile to onboarding,
+ * an admin to the admin screen (their only one), anyone else away from it.
  */
 export function appRedirect(me: Me | null, path: string, query: URLSearchParams) {
   if (!me) return `/login?next=${encodeURIComponent(path + (query.size ? `?${query}` : ''))}`
+  const admin = me.user.role === 'admin', onAdmin = path === '/app/admin' || path.startsWith('/app/admin/')
+  if (admin !== onAdmin) return admin ? '/app/admin' : '/app'
   if (me.user.role === 'worker' && !me.worker) return '/worker/onboard'
   return null
 }

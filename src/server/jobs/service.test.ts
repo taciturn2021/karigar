@@ -16,7 +16,7 @@ import { JobsService, type CreateInput, type Job, type JobsDeps, type Message } 
 
 const card = (id: number, available: boolean): WorkerCard => ({
   id, name: "", trade: "plumber", area: null, years_exp: null, team_size: 1, photo_url: null, intro_audio_url: null, is_online: available,
-  available, distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null, tags: [],
+  available, distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null, tags: [], verified: false,
 });
 
 // newEnv builds the service on a fresh schema with real users, fake worker cards and recording

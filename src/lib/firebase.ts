@@ -2,10 +2,16 @@
 import { initializeApp } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
 
-/** Local testing against an API started with AUTH_DEV=1: NEXT_PUBLIC_DEV_AUTH=<name> sends `dev:<role>-<name>` and skips Firebase. */
+/**
+ * Local testing against an API started with AUTH_DEV=1: NEXT_PUBLIC_DEV_AUTH=<name> sends `dev:<role>-<name>` and skips Firebase.
+ * `?dev_as=<who>` on a sign-in page sends `dev:<who>-<name>` instead, e.g. the admin that ADMINS lists as dev:admin-<name>.
+ */
 export const DEV: string | undefined = process.env.NEXT_PUBLIC_DEV_AUTH || undefined
 const DEV_KEY = 'rr:dev'
-export const setDevUser = (role: string) => sessionStorage.setItem(DEV_KEY, `dev:${role}-${DEV}`)
+export function setDevUser(role: string) {
+  const as = new URLSearchParams(location.search).get('dev_as')
+  sessionStorage.setItem(DEV_KEY, `dev:${as && /^[\w-]{1,40}$/.test(as) ? as : role}-${DEV}`)
+}
 
 let cached: Auth | undefined
 /** Created on first use, so dev mode runs without Firebase settings. */

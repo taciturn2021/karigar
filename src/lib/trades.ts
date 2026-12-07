@@ -1,5 +1,5 @@
 import type { IconName } from '../components/Icon'
-import type { JobStatus, Trade, Urgency } from '../contract'
+import type { CheckReason, JobStatus, Trade, Urgency } from '../contract'
 
 export const TRADES: Record<Trade, { icon: IconName; en: string; ur: string; blurb: string; blurbUr: string }> = {
   electrician: { icon: 'Zap', en: 'Electrician', ur: 'الیکٹریشن', blurb: 'Lights, switches & wiring', blurbUr: 'لائٹ، سوئچ اور وائرنگ' },
@@ -26,6 +26,13 @@ export const STATUS: Record<JobStatus, { en: string; ur: string; tone: 'warning'
 
 export const TAGS: Record<string, string> = { on_time: 'On time', fair_price: 'Fair price', clean_work: 'Clean work', polite: 'Polite' }
 export const TAGS_UR: Record<string, string> = { on_time: 'وقت پر', fair_price: 'مناسب قیمت', clean_work: 'صاف کام', polite: 'خوش اخلاق' }
+
+/** Why an identity check was not accepted: the admin picks one, the worker reads it. */
+export const CHECK_REASONS: Record<CheckReason, [en: string, ur: string]> = {
+  photo_unclear: ['The photo is not clear', 'تصویر صاف نہیں'],
+  number_mismatch: ['The number does not match the card', 'نمبر کارڈ سے نہیں ملتا'],
+  not_cnic: ['This is not a CNIC', 'یہ شناختی کارڈ نہیں'],
+}
 
 export const rupees = (n: number) => 'Rs ' + n.toLocaleString('en-PK')
 /** A multi-day price in words: the daily rate, the days and the total. */

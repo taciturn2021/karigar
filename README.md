@@ -1,6 +1,6 @@
 # Roshan Rozgar (روشن روزگار)
 
-A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade; a job can run for several days at a daily rate, and a worker can be booked with their own team as one unit), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Built for the CUI Tech Fest AI Web Forge hackathon.
+A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade; a job can run for several days at a daily rate, and a worker can be booked with their own team as one unit), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Workers can have their CNIC checked by an admin and then carry an "ID verified" badge. Built for the CUI Tech Fest AI Web Forge hackathon.
 
 ## Stack
 
@@ -15,7 +15,7 @@ One Next.js project serves the pages and the REST API. The same Docker image als
 | `src/app` | Pages and the API route files (`src/app/api`) |
 | `src/screens`, `src/components`, `src/styles` | The UI |
 | `src/lib` | Browser-side API client, Firebase sign-in, helpers |
-| `src/server` | Server modules: `identity`, `workers`, `jobs`, `problems`, `reviews`, `ai`, `platform` (config, db, redis, auth, rate limits, media, queue), `tasks` (queue worker) |
+| `src/server` | Server modules: `identity`, `workers`, `verification` (CNIC checks), `jobs`, `problems`, `reviews`, `ai`, `platform` (config, db, redis, auth, rate limits, media, queue), `tasks` (queue worker) |
 | `src/contract.ts` | API types shared by the screens |
 | `public` | Spoken prompts, pictures, icon |
 | `db/schema.sql`, `db/seed.sql` | Database schema and demo data |
@@ -62,6 +62,9 @@ Every setting is listed with a one-line description in [`.env.example`](.env.exa
 - `FIREBASE_PROJECT_ID` (server) and `NEXT_PUBLIC_FIREBASE_*` (browser; written into the page code at build time, so rebuild after changing them)
 - `CORS_ORIGINS` for extra browser origins allowed to call the API
 - `POSTGRES_PASSWORD` for the compose database on a server
+- `ADMINS`: who is an admin, as phone numbers (`+923001234567`) and/or email addresses, comma-separated. An email counts only when the account has confirmed it (Google sign-in, or a verified address). Matched against the signed-in account on every request, so removing someone takes effect at once. Nobody can pick the admin role at sign-up; admins sign in on the customer sign-in page and see only `/app/admin`
+- `CNIC_KEY`: 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts workers' CNIC numbers and keys the duplicate check. Without a usable key the site runs but CNIC submission answers 503; with `AUTH_DEV=1` and no key a fixed development key is used
+- `PRIVATE_DIR`: where CNIC card photos are stored (default `./private`, `/private` in Docker). Never served at `/media`; only admins can fetch a photo, through the API
 
 ## Tests
 
@@ -76,7 +79,7 @@ The Vitest suite includes the double-booking race test: two simultaneous accepts
 End-to-end tests run against a stack built with dev sign-in:
 
 ```bash
-AUTH_DEV=1 NEXT_PUBLIC_DEV_AUTH=e2e docker compose up -d --build
+AUTH_DEV=1 NEXT_PUBLIC_DEV_AUTH=e2e ADMINS=dev:admin-e2e docker compose up -d --build
 npm run e2e     # Playwright; npx playwright install chromium once, or E2E_CHANNEL=chrome
 ```
 
@@ -84,7 +87,7 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, build and the Vitest suite
 
 ## Dev sign-in
 
-For local testing without Firebase, set `AUTH_DEV=1` on the server. The API then accepts `Authorization: Bearer dev:<any-name>`. Building with `NEXT_PUBLIC_DEV_AUTH=<name>` makes the sign-in pages use such tokens instead of Firebase. Never set either on a deployed server.
+For local testing without Firebase, set `AUTH_DEV=1` on the server. The API then accepts `Authorization: Bearer dev:<any-name>`. Building with `NEXT_PUBLIC_DEV_AUTH=<name>` makes the sign-in pages use such tokens instead of Firebase (`dev:<role>-<name>`). Adding `?dev_as=<who>` to a sign-in page sends `dev:<who>-<name>` instead: with `ADMINS=dev:admin-e2e`, `/login?dev_as=admin` signs in as the admin. A `dev:` entry in `ADMINS` counts only while `AUTH_DEV=1`. Never set either on a deployed server.
 
 Demo sign-in with Firebase uses test phone numbers, so no SMS is sent: worker `+92 300 0000001`, customer `+92 300 0000002`, code `123456` for both.
 
@@ -96,6 +99,8 @@ Demo sign-in with Firebase uses test phone numbers, so no SMS is sent: worker `+
 - Client IP for the per-IP rate limit: the app trusts the `CF-Connecting-IP` header when present (a Cloudflare tunnel sets it), otherwise it uses the last `X-Forwarded-For` entry. Behind any other proxy, make sure clients cannot send their own `CF-Connecting-IP` (strip or overwrite it at the proxy).
 - Uploads are limited to 20 MiB. A proxy in front must allow bodies of at least 25 MB.
 - Media files are stored on the `media` volume, not in object storage.
+- Set `CNIC_KEY` (`openssl rand -base64 32`) and `ADMINS` in `.env`. **Back up `CNIC_KEY`** somewhere outside the server: without it the stored CNIC numbers cannot be read, and changing it makes the old ones unreadable.
+- CNIC card photos are on the `private` volume, mounted only in `app`. Back it up with the database; it is never served at `/media`.
 
 ## AI services
 
@@ -114,7 +119,7 @@ Icons are Lucide (ISC). Fonts are Inter and Noto Nastaliq Urdu from Google Fonts
 
 ## Seeded data
 
-- **Seed data** (`db/seed.sql`): 40 workers, 8 customers, 95 past jobs and 90 reviews, all fictional. 8 of the workers work as a team of 2 to 6, and 4 past carpentry jobs ran over 2 to 5 days at a daily rate. Review tags and trust summaries of seeded workers are written by the seed, not by the AI. Seeded accounts cannot sign in.
+- **Seed data** (`db/seed.sql`): 40 workers, 8 customers, 95 past jobs and 90 reviews, all fictional. 8 of the workers work as a team of 2 to 6, and 4 past carpentry jobs ran over 2 to 5 days at a daily rate. Review tags and trust summaries of seeded workers are written by the seed, not by the AI. 27 seeded workers are ID-verified, with no stored CNIC number or photo. Seeded accounts cannot sign in.
 - **Demo location**: the location screens offer "Use G-10, Islamabad", where the seeded workers are.
 - **Spoken prompts** (`public/audio/`): made once with the text-to-speech model, not recorded by a person.
 

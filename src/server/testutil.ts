@@ -69,10 +69,12 @@ export async function testRedis(): Promise<Redis> {
 }
 
 // Empty stand-ins for the other modules: no review stats,
-// no reviews, no price range.
+// no reviews, no price range, nobody verified, no admins.
 export const noStats = async () => new Map<number, never>();
 export const noReviews = async (): Promise<[]> => [];
 export const noPriceRange = async (): Promise<null> => null;
+export const noneVerified = async () => new Set<number>();
+export const noAdmins = async (): Promise<number[]> => [];
 
 // Row helpers shared by the jobs and reviews tests.
 let n = 0;

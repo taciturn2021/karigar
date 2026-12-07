@@ -653,3 +653,39 @@ html[dir=rtl] .role-words{text-align:right}
 .profile-header .tags{justify-content:center}
 .team-filter{align-self:flex-start}
 .team-filter.selected{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* ---------- Identity checks: the worker's request on their profile, and the admin's list ---------- */
+.id-check h2{font-size:18px;font-weight:600}
+.id-status{display:flex;gap:12px;align-items:flex-start;padding:16px;border-radius:12px;background:var(--warning-soft);color:var(--warning-foreground)}
+.id-status.verified{background:var(--accent);color:var(--accent-foreground)}
+.id-status>.icon{width:28px;height:28px;flex-shrink:0}
+.id-status p{margin:4px 0 0}
+.cnic-input{font-size:22px;letter-spacing:.04em;text-align:left}
+/* The file field is hidden inside its big label; the label shows the focus ring instead. */
+.photo-pick{position:relative;cursor:pointer}
+.photo-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;min-height:0;padding:0}
+.photo-pick:has(input:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
+.card-preview{display:block;width:100%;max-width:360px;max-height:240px;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:var(--muted)}
+.check-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.check-row{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:inherit;text-align:start;font:inherit;cursor:pointer}
+.check-row:hover{border-color:var(--ink)}
+.check-row:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+.check-row .grow{display:flex;flex-direction:column;min-width:0;flex:1 1 140px}
+.check-row .grow strong{overflow-wrap:anywhere}
+[dir=rtl] .check-row>.icon:last-child{transform:scaleX(-1)}
+.check-back{align-self:flex-start;min-height:44px;padding-inline:8px}
+.check-detail h2{font-size:22px;font-weight:600}
+.check-detail h2:focus{outline:none}
+.check-detail h2:focus-visible,#checks-title:focus-visible{outline:3px solid var(--ring);outline-offset:4px}
+.cnic-full{display:flex;flex-direction:column;gap:4px;padding:16px;border-radius:12px;background:var(--muted)}
+.cnic-full strong{font-size:clamp(20px,6.4vw,26px);letter-spacing:.04em;white-space:nowrap}
+.card-photo{display:flex;flex-direction:column;gap:6px;align-self:stretch;color:var(--link)}
+.card-photo img{display:block;width:100%;max-height:60vh;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:var(--muted)}
+.card-photo-wait{height:200px;border-radius:12px}
+.reason-pick{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:8px}
+.reason-pick legend{padding:0;margin-bottom:8px;font-weight:600}
+.reason{display:flex;align-items:center;gap:12px;min-height:56px;padding:12px 16px;border:1px solid var(--input);border-radius:12px;cursor:pointer}
+.reason input{width:22px;height:22px;min-height:0;padding:0;flex-shrink:0;accent-color:var(--ink)}
+.reason.selected{border-color:var(--ink);background:var(--sage)}
+.reason:has(input:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
+@media(min-width:1100px){.admin-home{max-width:760px}}

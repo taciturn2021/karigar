@@ -1,6 +1,6 @@
 import type { Redis } from "ioredis";
 import { bearerToken, type Principal } from "./auth";
-import { ApiError, errorResponse } from "./errors";
+import { ApiError, errForbidden, errorResponse } from "./errors";
 import { allow, type Limiter } from "./ratelimit";
 
 export type Ctx<P> = { principal: Principal | null; params: P };
@@ -10,6 +10,10 @@ type RouteContext = { params: Promise<Record<string, string | string[]>> };
 export type ApiOptions = {
   // auth requires a signed-in user with a session (401 unauthorized / no_session otherwise).
   auth?: boolean;
+  // admin lets only admins in (403 forbidden for everyone else). Every other auth route refuses admins,
+  // so they cannot post problems, book or chat, unless anyRole is set (GET /api/me).
+  admin?: boolean;
+  anyRole?: boolean;
   // limits run after authentication, in order; they can key on the principal.
   limits?: Limiter[];
 };
@@ -24,8 +28,8 @@ export type ApiDeps = {
 
 const rateLimited = new ApiError(429, "rate_limited", "too many requests, try again shortly");
 
-// createApi returns withApi, the wrapper every route handler goes through. It applies, in the
-// this order: the per-IP limit, authentication, the per-user limits,
+// createApi returns withApi, the wrapper every route handler goes through. It applies, in this
+// order: the per-IP limit, authentication and the admin rule, the per-user limits,
 // then the handler, and maps any thrown error to the {error, message} body.
 export function createApi(deps: ApiDeps) {
   async function check(req: Request, l: Limiter, p: Principal | null): Promise<Response | null> {
@@ -44,8 +48,13 @@ export function createApi(deps: ApiDeps) {
         let res = await check(req, deps.perIP, null);
         if (res) return res;
         let principal: Principal | null = null;
-        if (opts.auth) principal = await deps.authenticate(bearerToken(req));
-        for (const l of [...(opts.auth ? deps.userLimits : []), ...(opts.limits ?? [])]) {
+        // admin implies auth, so an admin route can never be left open by a missing flag.
+        const auth = opts.auth || opts.admin;
+        if (auth) {
+          principal = await deps.authenticate(bearerToken(req));
+          if (!opts.anyRole && (principal.role === "admin") !== !!opts.admin) throw errForbidden;
+        }
+        for (const l of [...(auth ? deps.userLimits : []), ...(opts.limits ?? [])]) {
           if ((res = await check(req, l, principal))) return res;
         }
         const params = ((await rc?.params) ?? {}) as P;

@@ -4,7 +4,7 @@ CREATE TABLE users (
   firebase_uid TEXT NOT NULL UNIQUE,   -- Firebase Auth user id; seeded users use 'seed-<n>'
   email      TEXT,
   phone      TEXT,                    -- E.164, from Firebase phone sign-in
-  role       TEXT NOT NULL CHECK (role IN ('worker','customer')),
+  role       TEXT NOT NULL CHECK (role IN ('worker','customer')),  -- 'admin' is never stored: it comes from ADMINS
   name       TEXT,                    -- prefilled from the Google account
   photo_url  TEXT,                    -- prefilled from the Google account
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -77,6 +77,25 @@ CREATE TABLE reviews (
   tags       TEXT[] NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- A worker's identity check (CNIC), one row per worker. The number is stored only encrypted; seeded
+-- workers are verified with no number or photo.
+CREATE TABLE identity_checks (
+  worker_id    BIGINT PRIMARY KEY REFERENCES worker_profiles(user_id),
+  status       TEXT NOT NULL CHECK (status IN ('pending','verified','rejected')),
+  cnic_enc     BYTEA,             -- AES-256-GCM: 12-byte IV, 16-byte auth tag, then the ciphertext
+  cnic_lookup  BYTEA UNIQUE,      -- keyed HMAC-SHA-256 of the 13 digits: one CNIC, one worker; cleared when not accepted
+  cnic_last4   TEXT CHECK (cnic_last4 ~ '^[0-9]{4}$'),  -- for the masked number shown to the worker
+  photo_file   TEXT,              -- random file name in PRIVATE_DIR/cnic, never under /media
+  photo_type   TEXT CHECK (photo_type IN ('image/jpeg','image/png','image/webp')),  -- from the file's content
+  reason       TEXT CHECK (reason IN ('photo_unclear','number_mismatch','not_cnic')),
+  submitted_at TIMESTAMPTZ,
+  decided_at   TIMESTAMPTZ,
+  decided_by   BIGINT REFERENCES users(id),  -- the admin who decided
+  CHECK (status <> 'pending' OR (cnic_enc IS NOT NULL AND cnic_lookup IS NOT NULL AND photo_file IS NOT NULL)),
+  CHECK ((status = 'rejected') = (reason IS NOT NULL))
+);
+CREATE INDEX ON identity_checks (submitted_at) WHERE status = 'pending';
 
 -- Availability is derived, never stored.
 CREATE VIEW available_workers AS

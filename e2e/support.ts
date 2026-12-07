@@ -1,15 +1,16 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 // Shared by the end-to-end tests. Dev sign-in: the server (AUTH_DEV=1) accepts "dev:<role>-<name>" tokens,
-// and the build's NEXT_PUBLIC_DEV_AUTH=<name> makes the sign-in pages send them.
+// and the build's NEXT_PUBLIC_DEV_AUTH=<name> makes the sign-in pages send them. The admin is "dev:admin-<name>",
+// which the stack must list in ADMINS; the sign-in pages send it with ?dev_as=admin.
 export const DEV_NAME = process.env.E2E_DEV_AUTH ?? 'e2e'
-export const token = (role: 'worker' | 'customer') => `dev:${role}-${DEV_NAME}`
+export const token = (role: Role) => `dev:${role}-${DEV_NAME}`
 export const PHONE = { width: 375, height: 812 }
 export const DESKTOP = { width: 1280, height: 800 }
 export const G10 = { lat: 33.6762, lng: 73.014 }
 export const WORKER_NAME = 'Test Plumber'
 
-type Role = 'worker' | 'customer'
+type Role = 'worker' | 'customer' | 'admin'
 
 /** Calls the API as the dev user of that role; fails the test on an error answer. */
 export async function call<T>(request: APIRequestContext, role: Role, method: string, path: string, data?: unknown): Promise<T> {

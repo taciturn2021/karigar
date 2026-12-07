@@ -25,5 +25,11 @@ export function config() {
     googleCredentials: env("GOOGLE_APPLICATION_CREDENTIALS"),
     authDev: env("AUTH_DEV") === "1",
     corsOrigins: csv(env("CORS_ORIGINS")),
+    // Who is an admin: phone numbers (+923001234567), email addresses, and with AUTH_DEV=1 dev tokens (dev:<name>).
+    admins: csv(env("ADMINS")),
+    // 32 bytes, base64: encrypts CNIC numbers and keys their duplicate check. Empty or malformed turns identity checks off.
+    cnicKey: env("CNIC_KEY"),
+    // CNIC card photos; never inside mediaDir, which is public at /media.
+    privateDir: env("PRIVATE_DIR", "./private"),
   };
 }

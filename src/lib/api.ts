@@ -1,5 +1,5 @@
 // REST client for the contract in docs/2-TRD.md. Every call goes to /api on the same site.
-import type { Job, JobStatus, Message, OnboardAnswer, OnboardField, PriceRange, Problem, RatingParts, Review, Trade, Urgency, User, WorkerCard, WorkerDetail } from '../contract'
+import type { AdminCheck, CheckReason, Job, JobStatus, Message, OnboardAnswer, OnboardField, OwnCheck, PendingCheck, PriceRange, Problem, RatingParts, Review, Trade, Urgency, User, WorkerCard, WorkerDetail } from '../contract'
 import { idToken } from './firebase'
 
 export type Me = { user: User; worker: WorkerCard | null }
@@ -22,7 +22,8 @@ export class ApiError extends Error {
 }
 export const isWorkerBusy = (e: unknown) => e instanceof ApiError && (e.code ?? e.message) === 'worker_busy'
 
-async function http<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Sends the request with the sign-in token; an error answer throws ApiError. */
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const isForm = body instanceof FormData
   const token = await idToken()
   // A failed action (not a background refresh) is announced so the person is told why; see lib/errors.ts.
@@ -44,8 +45,10 @@ async function http<T>(method: string, path: string, body?: unknown): Promise<T>
     if (res.status !== 401) announce(err) // a 401 already sends the visitor to sign-in
     throw err
   }
-  return res.json() as Promise<T>
+  return res
 }
+
+const http = async <T>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json() as Promise<T>
 
 const form = (fields: Record<string, string | Blob | undefined>) => {
   const f = new FormData()
@@ -54,7 +57,7 @@ const form = (fields: Record<string, string | Blob | undefined>) => {
 }
 
 export const api = {
-  session: (role: User['role']) => http<Me>('POST', '/auth/session', { role }),
+  session: (role: Exclude<User['role'], 'admin'>) => http<Me>('POST', '/auth/session', { role }),
   me: () => http<Me>('GET', '/me'),
   onboard: (audio: Blob, field: OnboardField) => http<OnboardAnswer>('POST', '/workers/onboard', form({ audio, field })),
   saveWorker: (p: WorkerProfileInput) => http<WorkerCard>('PUT', '/workers/me', p),
@@ -78,4 +81,13 @@ export const api = {
     http<Review>('POST', `/jobs/${jobId}/review`, form({
       quality: String(r.quality), punctuality: String(r.punctuality), price: String(r.price), body: r.body, audio: r.audio,
     })),
+  myCheck: () => http<OwnCheck>('GET', '/workers/me/verification'),
+  /** cnic: the 13 digits; photo: one picture of the card front (JPEG, PNG or WebP, up to 8 MB). */
+  submitCheck: (cnic: string, photo: Blob) => http<OwnCheck>('POST', '/workers/me/verification', form({ cnic, photo })),
+  pendingChecks: () => http<PendingCheck[]>('GET', '/admin/identity-checks'),
+  getCheck: (workerId: number) => http<AdminCheck>('GET', `/admin/identity-checks/${workerId}`),
+  /** The card photo needs the sign-in token, so it is fetched here and shown from a blob: URL. */
+  checkPhoto: async (workerId: number) => (await send('GET', `/admin/identity-checks/${workerId}/photo`)).blob(),
+  decideCheck: (workerId: number, decision: 'verified' | 'rejected', reason?: CheckReason) =>
+    http<AdminCheck>('POST', `/admin/identity-checks/${workerId}/decision`, { decision, reason }),
 }

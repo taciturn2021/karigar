@@ -136,7 +136,7 @@ export class JobsService {
       customer: users.get(r.customer_id) ?? { id: r.customer_id, email: null, phone: null, role: "" as User["role"], name: null, photo_url: null },
       worker: cards.get(r.worker_id) ?? {
         id: r.worker_id, name: "", trade: "", area: null, years_exp: null, team_size: 1, photo_url: null, intro_audio_url: null, is_online: false,
-        available: false, distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null, tags: [],
+        available: false, distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null, tags: [], verified: false,
       },
       trade: r.trade,
       description: r.description,

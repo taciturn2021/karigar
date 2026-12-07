@@ -21,14 +21,19 @@ const WORKER_NAV: NavItem[] = [
   { href: '/app/jobs', en: 'My jobs', ur: 'میرے کام', icon: 'BriefcaseBusiness' },
   { href: '/app/profile', en: 'Profile', ur: 'پروفائل', icon: 'User' },
 ]
+// Admins have one screen; its sections (identity checks, later safety alerts) are on that page.
+const ADMIN_NAV: NavItem[] = [
+  { href: '/app/admin', en: 'Admin home', ur: 'ایڈمن ہوم', icon: 'ShieldCheck' },
+]
+const ROLE_LABEL = { worker: ['Worker', 'کاریگر'], customer: ['Customer', 'گاہک'], admin: ['Admin', 'ایڈمن'] } as const
 
 const isCurrent = (href: string, path: string) => (href === '/app' ? path === '/app' : path.startsWith(href))
 
-function SidebarContent({ nav, path, worker, name, onNavigate }: { nav: NavItem[]; path: string; worker: boolean; name: string; onNavigate?: () => void }) {
+function SidebarContent({ nav, path, role, name, onNavigate }: { nav: NavItem[]; path: string; role: keyof typeof ROLE_LABEL; name: string; onNavigate?: () => void }) {
   const t = useT()
   return (
     <>
-      <Link className="app-brand" href="/app" onClick={onNavigate}>
+      <Link className="app-brand" href={nav[0].href} onClick={onNavigate}>
         <Wordmark />
       </Link>
       <nav className="app-nav" aria-label={t('App navigation', 'مینو')}>
@@ -42,7 +47,7 @@ function SidebarContent({ nav, path, worker, name, onNavigate }: { nav: NavItem[
         <span className="avatar">{initials(name || '?')}</span>
         <div className="grow">
           <strong dir="auto">{name}</strong>
-          <small>{worker ? t('Worker', 'کاریگر') : t('Customer', 'گاہک')}</small>
+          <small>{t(ROLE_LABEL[role][0], ROLE_LABEL[role][1])}</small>
         </div>
         <button className="icon-button" type="button" aria-label={t('Sign out', 'سائن آؤٹ')} onClick={() => { onNavigate?.(); signOut() }}>
           <Icon name="LogOut" />
@@ -61,8 +66,9 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const trigger = useRef<HTMLButtonElement>(null)
   const toast = useToast()
   if (!me) return null
-  const worker = me.user.role === 'worker'
-  const nav = worker ? WORKER_NAV : CUSTOMER_NAV
+  const role = me.user.role
+  const worker = role === 'worker'
+  const nav = worker ? WORKER_NAV : role === 'admin' ? ADMIN_NAV : CUSTOMER_NAV
   // Screens below a top-level one get a back button in place of the menu button.
   const here = nav.find((item) => item.href === path)
   const sub = !here
@@ -72,10 +78,10 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   return (
     <div className={`app-shell ${ur ? 'worker-shell' : ''}`}>
       <a className="skip-link" href="#main-content">{t('Skip to content', 'سیدھا مواد پر جائیں')}</a>
-      <aside className="app-sidebar"><SidebarContent nav={nav} path={path} worker={worker} name={name} /></aside>
+      <aside className="app-sidebar"><SidebarContent nav={nav} path={path} role={role} name={name} /></aside>
       <dialog className="app-drawer" ref={drawer} onClose={() => trigger.current?.setAttribute('aria-expanded', 'false')}>
         <button className="icon-button app-drawer-close" type="button" aria-label={t('Close menu', 'مینو بند کریں')} onClick={close}><Icon name="X" /></button>
-        <SidebarContent nav={nav} path={path} worker={worker} name={name} onNavigate={close} />
+        <SidebarContent nav={nav} path={path} role={role} name={name} onNavigate={close} />
       </dialog>
       <div className="app-body">
         <header className="app-topbar">
@@ -91,7 +97,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
           )}
           <h1>{here ? t(here.en, here.ur) : title}</h1>
           <LangSwitch />
-          {!worker && !path.startsWith('/app/find') && (
+          {role === 'customer' && !path.startsWith('/app/find') && (
             <Link className="button app-action" href="/app/find" aria-label={t('New request', 'نئی درخواست')}><Icon name="Plus" /><span>{t('New request', 'نئی درخواست')}</span></Link>
           )}
         </header>

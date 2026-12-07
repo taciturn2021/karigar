@@ -4,7 +4,8 @@ export type Trade = 'electrician' | 'plumber' | 'ac_technician' | 'carpenter' | 
 export type Urgency = 'now' | 'today' | 'flexible';
 export type JobStatus = 'requested' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled';
 
-export type User = { id: number; email: string | null; phone: string | null; role: 'worker' | 'customer'; name: string | null; photo_url: string | null };
+// role 'admin' comes from the server's ADMINS setting; nobody picks it at sign-up.
+export type User = { id: number; email: string | null; phone: string | null; role: 'worker' | 'customer' | 'admin'; name: string | null; photo_url: string | null };
 
 export type OnboardField = 'name' | 'trade' | 'area' | 'years_exp';
 export type OnboardAnswer = {                // AI reading of one spoken answer; nothing is saved yet
@@ -20,6 +21,7 @@ export type WorkerCard = {
   photo_url: string | null; intro_audio_url: string | null;
   is_online: boolean; available: boolean; distance_km: number | null;
   rating_avg: number | null; jobs_done: number; trust_summary: string | null; tags: string[];
+  verified: boolean;                  // identity (CNIC) checked by the team; nothing else about it is shared
 };
 export type PriceRange = { low: number; high: number; sample: number } | null;
 export type RatingParts = { quality: number; punctuality: number; price: number };   // stars 1 to 5, or their averages
@@ -45,6 +47,17 @@ export type Message = { id: number; job_id: number; sender_id: number; kind: 'te
                  suggested_price: number | null;
                  offer_price: number | null; offer_status: 'pending' | 'accepted' | 'rejected' | null;
                  created_at: string };
+
+// Identity checks (CNIC). The worker never gets the full number back, only the last four digits.
+export type CheckStatus = 'none' | 'pending' | 'verified' | 'rejected';
+export type CheckReason = 'photo_unclear' | 'number_mismatch' | 'not_cnic';
+export type OwnCheck = { available: boolean;          // false: checks are switched off on the server for now
+                         status: CheckStatus; cnic_masked: string | null;   // *****-****567-1
+                         reason: CheckReason | null; submitted_at: string | null; decided_at: string | null };
+export type PendingCheck = { worker_id: number; name: string; trade: Trade; area: string | null; submitted_at: string };
+export type AdminCheck = PendingCheck & { status: Exclude<CheckStatus, 'none'>;
+                         cnic: string | null;          // 12345-1234567-1, admins only
+                         has_photo: boolean; reason: CheckReason | null; decided_at: string | null };
 
 export type Event =
   | { type: 'job.created';     data: Job }       // to the worker

@@ -50,6 +50,15 @@ const MESSAGES: Record<string, [string, string]> = {
   job_not_completed: ['You can review the job once it is complete.', 'کام مکمل ہونے کے بعد ریویو دیا جا سکتا ہے۔'],
   already_reviewed: ['You have already reviewed this job.', 'آپ اس کام کا ریویو دے چکے ہیں۔'],
   bad_request: ['Some information is missing or not valid. Check it and try again.', 'کچھ معلومات کم ہیں یا درست نہیں۔ دیکھ کر دوبارہ کوشش کریں۔'],
+  // Identity checks
+  invalid_cnic: ['The CNIC number has 13 digits. Check it and type it again.', 'شناختی کارڈ نمبر 13 ہندسوں کا ہوتا ہے۔ دیکھ کر دوبارہ لکھیں۔'],
+  invalid_photo: ['Take a photo of the front of your card (JPEG, PNG or WebP).', 'اپنے کارڈ کے سامنے والے حصے کی تصویر لیں۔'],
+  photo_too_large: ['This photo is too big. Take it again, a little closer.', 'یہ تصویر بہت بڑی ہے۔ دوبارہ تھوڑا قریب سے لیں۔'],
+  cnic_taken: ['This CNIC number is already used by another account.', 'یہ شناختی کارڈ نمبر کسی اور اکاؤنٹ پر لگا ہوا ہے۔'],
+  already_submitted: ['Your card is already waiting to be checked.', 'آپ کا کارڈ پہلے ہی جانچ کے لیے بھیجا جا چکا ہے۔'],
+  already_verified: ['Your identity is already verified.', 'آپ کی شناخت پہلے ہی تصدیق ہو چکی ہے۔'],
+  verification_unavailable: ['Identity checks are not available right now. Try again later.', 'شناخت کی جانچ ابھی دستیاب نہیں۔ بعد میں کوشش کریں۔'],
+  not_pending: ['Someone has already decided this one. Reload to see the latest.', 'اس کا فیصلہ پہلے ہی ہو چکا ہے۔ تازہ حالت دیکھنے کے لیے دوبارہ کھولیں۔'],
 }
 
 /** A sentence for the person, never a code. `t` is the screen's translate function. */

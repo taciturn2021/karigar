@@ -7,6 +7,7 @@ Part of the five project documents in `docs/`.
 **Users**
 - **Worker:** limited literacy, speaks Urdu/Punjabi-accented Urdu, has a smartphone. Never has to read or type. Information is shown as icon and number first, a few words of Urdu text second, and a speaker button reads it aloud on demand.
 - **Customer:** literate, in a hurry, wants someone nearby, free now, competent and safe.
+- **Admin:** a small team listed in the server's `ADMINS` setting (never chosen at sign-up). Checks workers' CNIC cards. One screen, `/app/admin`.
 
 **The five outcomes (all must work, both roles, one flow)**
 
@@ -25,7 +26,9 @@ Part of the five project documents in `docs/`.
 4. Photo of the problem → trade *(stretch)*
 5. Map of nearby workers, Leaflet *(stretch)*
 
-**Not building:** payments, CNIC verification, scheduling for later, worker live GPS tracking, admin panel, native app.
+**Identity checks:** a worker can send their CNIC number and one photo of the card front from their profile; an admin marks it verified or not accepted (with a preset reason). Verified workers carry an "ID verified" badge. Customers see only the badge.
+
+**Not building:** payments, automatic CNIC checks against NADRA, scheduling for later, worker live GPS tracking, a full admin panel (only identity checks; safety alerts next), native app.
 
 **Never cut:** voice onboarding, the booking constraint, the review step.
 

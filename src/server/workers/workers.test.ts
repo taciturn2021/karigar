@@ -9,7 +9,7 @@ import { createApi } from "../platform/api";
 import type { Principal } from "../platform/auth";
 import { errNotFound } from "../platform/errors";
 import { Media } from "../platform/media";
-import { testDb, testRedis, noStats, noReviews, noPriceRange } from "../testutil";
+import { testDb, testRedis, noStats, noReviews, noPriceRange, noneVerified, noAdmins } from "../testutil";
 import { detailHandler, saveProfileHandler, searchHandler, setOnlineHandler } from "./http";
 import { WorkersService, type LatLng, type ProfileInput, type WorkerCard, type WorkersDeps } from "./service";
 
@@ -52,6 +52,8 @@ async function newEnv(mod: Partial<WorkersDeps> = {}) {
     stats: noStats,
     reviews: noReviews,
     priceRange: noPriceRange,
+    verified: noneVerified,
+    hidden: noAdmins,
     extract: null,
     ...mod,
   });
@@ -103,9 +105,9 @@ describe("saveProfile", () => {
     expect(card.photo_url).toMatch(/^https:\/\/img\//); // falls back to the user's photo
     expect(Object.keys(card)).toEqual([
       "id", "name", "trade", "area", "years_exp", "team_size", "photo_url", "intro_audio_url", "is_online", "available",
-      "distance_km", "rating_avg", "jobs_done", "trust_summary", "tags",
+      "distance_km", "rating_avg", "jobs_done", "trust_summary", "tags", "verified",
     ]);
-    expect(card).toMatchObject({ distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null });
+    expect(card).toMatchObject({ distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null, verified: false });
 
     await e.svc.setOnline(id, true);
     card = await e.svc.saveProfile(id, { ...input("electrician", g10), name: "Ali K", skills: [] });

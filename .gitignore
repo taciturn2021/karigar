@@ -1,6 +1,8 @@
 .env
 node_modules/
 media/
+# CNIC card photos (PRIVATE_DIR)
+/private/
 # media/ above is for uploaded files; this folder is the /media route.
 !/src/app/media/
 .DS_Store

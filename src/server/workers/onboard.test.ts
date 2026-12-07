@@ -8,7 +8,7 @@ import { limits, onboardExtract } from "../app";
 vi.stubEnv("AI_GATEWAY_API_KEY", "");
 import { createApi } from "../platform/api";
 import { Media } from "../platform/media";
-import { testRedis, noStats, noReviews, noPriceRange } from "../testutil";
+import { testRedis, noStats, noReviews, noPriceRange, noneVerified, noAdmins } from "../testutil";
 import { onboardHandler } from "./http";
 import { sanitize, WorkersService, type ExtractFunc, type Extracted, type OnboardAnswer } from "./service";
 
@@ -73,6 +73,8 @@ function onboardSvc(extract: ExtractFunc | null) {
     stats: noStats,
     reviews: noReviews,
     priceRange: noPriceRange,
+    verified: noneVerified,
+    hidden: noAdmins,
     extract,
   });
   return { svc, dir };

@@ -3,13 +3,16 @@ import { call, DESKTOP, G10, langCookies, overflow, PHONE, prepare, token, watch
 
 // Every address in both languages at phone and desktop size: it renders, with no console errors
 // (hydration warnings included), no failed requests from this site and no horizontal overflow.
-type Who = 'guest' | 'customer' | 'worker'
+type Who = 'guest' | 'customer' | 'worker' | 'admin'
 let ids = { worker: 0, job: 0, confirmed: 0 }
-let sessions: Record<'customer' | 'worker', unknown>
+let sessions: Record<'customer' | 'worker' | 'admin', unknown>
 
 test.beforeAll(async ({ request }) => {
   const ready = await prepare(request)
-  sessions = ready.sessions as typeof sessions
+  // The admin signs in on the customer page; the server's ADMINS setting makes them an admin.
+  const admin = await call<{ user: { role: string } }>(request, 'admin', 'POST', '/auth/session', { role: 'customer' })
+  expect(admin.user.role, 'start the stack with ADMINS=dev:admin-<E2E_DEV_AUTH>').toBe('admin')
+  sessions = { ...ready.sessions, admin } as typeof sessions
   await call(request, 'worker', 'PUT', '/workers/me/online', { is_online: true })
   const newJob = { worker_id: ready.workerId, trade: 'plumber', description: 'The kitchen tap is leaking', urgency: 'now', ...G10 }
   const job = await call<{ id: number }>(request, 'customer', 'POST', '/jobs', newJob)
@@ -36,6 +39,7 @@ const routes = (): [string, Who][] => [
   ['/app', 'worker'], ['/app/jobs', 'worker'], [`/app/jobs/${ids.job}`, 'worker'], [`/app/jobs/${ids.job}/status`, 'worker'],
   [`/app/jobs/${ids.confirmed}/status`, 'worker'],
   ['/app/profile', 'worker'], ['/app/profile/edit', 'worker'],
+  ['/app/admin', 'admin'], ['/app', 'admin'], ['/app/admin', 'customer'], ['/app/admin', 'worker'],
   ['/no-such-page', 'guest'], ['/app/jobs/abc', 'customer'],
 ]
 
@@ -65,6 +69,9 @@ for (const [size, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
         // The unknown address answers 404 by design.
         const bad = problems.filter((p) => !(path === '/no-such-page' && p.includes('404') && p.includes(path)))
         if (dir !== (lang === 'ur' ? 'rtl' : 'ltr')) bad.push(`dir is ${dir}`)
+        // Admins have one screen; workers and customers who open it go to their own home.
+        const home = who === 'admin' ? '/app/admin' : path === '/app/admin' ? '/app' : null
+        if (home && where !== home) bad.push(`ended on ${where}, not ${home}`)
         if (status >= 500 || wide > 0 || bad.length) failures.push(`${path} (${who}): status ${status}, overflow ${wide}px, ${bad.join('; ')}`)
         await ctx.close()
       }

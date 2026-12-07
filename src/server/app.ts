@@ -17,6 +17,8 @@ import type { TaskDeps } from "./tasks/tasks";
 import { JobsService } from "./jobs/service";
 import { ProblemsService, type ClassifyFunc } from "./problems/service";
 import { ReviewsService } from "./reviews/service";
+import { cnicKeys } from "./verification/cnic";
+import { VerificationService } from "./verification/service";
 import { WorkersService, type ExtractFunc, type PriceRange, type Review, type Stats } from "./workers/service";
 
 const minute = 60_000;
@@ -37,6 +39,8 @@ export const limits = {
   newJobs: { name: "jobs", limit: { n: 50, perMs: 10 * minute }, key: userKey },
   // On the inline AI endpoints: POST /api/workers/onboard and POST /api/problems.
   ai: { name: "ai", limit: { n: 20, perMs: minute }, key: userKey },
+  // On POST /api/workers/me/verification (a CNIC and card photo): a few tries an hour per user.
+  idCheck: { name: "idcheck", limit: { n: 5, perMs: 60 * minute }, key: userKey },
 } satisfies Record<string, Limiter>;
 
 const g = globalThis as unknown as {
@@ -47,10 +51,11 @@ const g = globalThis as unknown as {
   __reviews?: ReviewsService;
   __taskQueue?: TaskQueue;
   __gateway?: Gateway | null;
+  __verification?: VerificationService;
 };
 
 export function identity(): IdentityService {
-  g.__rrIdentity ??= new IdentityService(db(), verifierFromConfig(config()));
+  g.__rrIdentity ??= new IdentityService(db(), verifierFromConfig(config()), config);
   return g.__rrIdentity;
 }
 
@@ -119,8 +124,23 @@ export function workers(): WorkersService {
     reviews: workerReviews,
     priceRange: tradePriceRange,
     extract: onboardExtract(),
+    verified: (ids) => verification().verified(ids),
+    hidden: () => identity().adminIds(),
   });
   return g.__workers;
+}
+
+// Identity checks (CNIC). Off, with 503 on submit, while CNIC_KEY is missing or malformed.
+export function verification(): VerificationService {
+  const c = config();
+  g.__verification ??= new VerificationService({
+    db: db(),
+    privateDir: c.privateDir,
+    mediaDir: c.mediaDir,
+    keys: () => cnicKeys(config()),
+    cards: (ids) => workers().cards(ids),
+  });
+  return g.__verification;
 }
 
 export function jobs(): JobsService {

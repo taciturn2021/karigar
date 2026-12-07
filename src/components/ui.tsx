@@ -113,6 +113,13 @@ export function Timeline({ status }: { status: JobStatus; ur?: boolean }) {
   )
 }
 
+/** "ID verified" when the team has checked the worker's CNIC; nothing otherwise. */
+export function VerifiedBadge({ verified }: { verified: boolean }) {
+  const t = useT()
+  if (!verified) return null
+  return <Badge tone="success"><Icon name="ShieldCheck" />{t('ID verified', 'شناخت تصدیق شدہ')}</Badge>
+}
+
 /** "Team of 4" when the worker brings helpers; nothing for someone who works alone. */
 export function TeamBadge({ size }: { size: number }) {
   const t = useT()
