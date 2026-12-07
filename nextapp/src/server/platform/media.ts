@@ -42,11 +42,13 @@ export const extType: Record<string, string> = {
   ".webp": "image/webp",
 };
 
-// parseMultipart reads a multipart form of at most 20 MiB; anything else is 400 "invalid upload".
+// parseMultipart reads a multipart/form-data body of at most 20 MiB; anything else (including a
+// urlencoded form, as with Go's ParseMultipartForm) is 400 "invalid upload".
 export async function parseMultipart(req: Request): Promise<FormData> {
   try {
-    const body = await readBody(req, maxUpload);
     const ct = req.headers.get("content-type") ?? "";
+    if (!/^multipart\/form-data\s*;/i.test(ct)) throw new Error("not multipart");
+    const body = await readBody(req, maxUpload);
     return await new Response(body, { headers: { "content-type": ct } }).formData();
   } catch {
     throw badRequest("invalid upload");

@@ -38,7 +38,7 @@ describe("Media.save", () => {
   });
 
   it("caps the upload size", async () => {
-    const big = new Request("http://x/", { method: "POST", body: "x", headers: { "content-length": String(maxUpload + 1) } });
+    const big = new Request("http://x/", { method: "POST", body: "x", headers: { "content-length": String(maxUpload + 1), "content-type": "multipart/form-data; boundary=x" } });
     await expect(parseMultipart(big)).rejects.toMatchObject({ status: 400, message: "invalid upload" });
     const fd = new FormData();
     fd.append("file", new Blob([new Uint8Array(maxUpload + 1)]), "a.mp3");
@@ -52,6 +52,11 @@ describe("Media.save", () => {
 
   it("not multipart is 400", async () => {
     await expect(parseMultipart(new Request("http://x/", { method: "POST", body: "{}" }))).rejects.toMatchObject({ status: 400 });
+    // A urlencoded form parses fine in the browser API but is not multipart, as in Go.
+    await expect(parseMultipart(new Request("http://x/", { method: "POST", body: new URLSearchParams({ text: "hi" }) }))).rejects.toMatchObject({
+      status: 400,
+      message: "invalid upload",
+    });
   });
 });
 

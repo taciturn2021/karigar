@@ -9,6 +9,8 @@ import { db } from "./platform/db";
 import { Media } from "./platform/media";
 import { clientIP, userKey, writesOnly, type Limiter } from "./platform/ratelimit";
 import { redis } from "./platform/redis";
+import { ProblemsService, type ClassifyFunc } from "./problems/service";
+import { WorkersService, type ExtractFunc, type PriceRange, type Review, type Stats } from "./workers/service";
 
 const minute = 60_000;
 
@@ -26,11 +28,11 @@ export const limits = {
   chat: { name: "chat", limit: { n: 30, perMs: minute }, key: userKey },
   // Phase 2: attach to POST /api/jobs (a new job queues LLM + TTS for the brief).
   newJobs: { name: "jobs", limit: { n: 50, perMs: 10 * minute }, key: userKey },
-  // Phase 2: attach to the inline AI endpoints (onboarding answer, problem classification).
+  // On the inline AI endpoints: POST /api/workers/onboard and POST /api/problems.
   ai: { name: "ai", limit: { n: 20, perMs: minute }, key: userKey },
 } satisfies Record<string, Limiter>;
 
-const g = globalThis as unknown as { __rrIdentity?: IdentityService };
+const g = globalThis as unknown as { __rrIdentity?: IdentityService; __workers?: WorkersService; __problems?: ProblemsService };
 
 export function identity(): IdentityService {
   g.__rrIdentity ??= new IdentityService(db(), verifierFromConfig(config()));
@@ -39,10 +41,41 @@ export function identity(): IdentityService {
 
 export const media = () => new Media(config().mediaDir);
 
-// workerCard fills the `worker` field of /api/me and the session response.
-// Phase 2 seam: replace with the workers module's card(userId), which returns null for users
-// without a worker profile. Until then every user has worker: null.
-export const workerCard: WorkerCardFunc = async () => null;
+// Temporary seams for modules that are not ported yet. Each behaves like the Go backend when the
+// dependency is absent or has no data.
+// Phase 2b seam: review aggregates (reviews.Stats) plus jobs done (jobs.JobsDone) per worker.
+export const workerStats = async (_ids: number[]): Promise<Map<number, Stats>> => new Map();
+// Phase 2b seam: a worker's reviews (reviews.ForWorker).
+export const workerReviews = async (_workerId: number): Promise<Review[]> => [];
+// Phase 2b seam: the price range for a trade (jobs.PriceRange).
+export const tradePriceRange = async (_trade: string): Promise<PriceRange | null> => null;
+// Phase 3 seam: the onboarding AI (ai.Extract). null means no AI: answers come back empty.
+export const onboardExtract: ExtractFunc | null = null;
+// Phase 3 seam: problem classification (ai.Classify). null means no AI: the trade is null and the
+// description is the customer's text.
+export const problemClassify: ClassifyFunc | null = null;
+
+export function workers(): WorkersService {
+  g.__workers ??= new WorkersService({
+    db: db(),
+    media: media(),
+    users: identity(),
+    stats: workerStats,
+    reviews: workerReviews,
+    priceRange: tradePriceRange,
+    extract: onboardExtract,
+  });
+  return g.__workers;
+}
+
+export function problems(): ProblemsService {
+  g.__problems ??= new ProblemsService({ media: media(), classify: problemClassify, priceRange: tradePriceRange });
+  return g.__problems;
+}
+
+// workerCard fills the `worker` field of /api/me and the session response: the caller's card, or
+// null for users without a worker profile.
+export const workerCard: WorkerCardFunc = (userId) => workers().card(userId);
 
 export const withApi = createApi({
   redis,
