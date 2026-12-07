@@ -1,6 +1,6 @@
 # Roshan Rozgar (روشن روزگار)
 
-A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat and leave a review. Built for the CUI Tech Fest AI Web Forge hackathon.
+A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Built for the CUI Tech Fest AI Web Forge hackathon.
 
 ## Stack
 
@@ -71,7 +71,7 @@ npm run lint    # oxlint
 npm run typecheck
 ```
 
-The Vitest suite includes the double-booking race test: two simultaneous accepts for one worker, exactly one confirms.
+The Vitest suite includes the double-booking race test: two simultaneous accepts for one worker, exactly one confirms. It also checks that the start code never reaches the worker in any API response.
 
 End-to-end tests run against a stack built with dev sign-in:
 

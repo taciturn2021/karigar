@@ -223,8 +223,10 @@ describe("detail", () => {
   it("adds stats, reviews and price range", async () => {
     const tradesAsked: string[] = [];
     const e = await newEnv({
-      stats: async (ids) => new Map(ids.map((id) => [id, { ratingAvg: 4.5, jobsDone: 7, tags: ["on_time"] }])),
-      reviews: async () => [{ job_id: 1, rating: 5, body: "great", audio_url: null, tags: ["polite"], created_at: new Date().toISOString() }],
+      stats: async (ids) => new Map(ids.map((id) => [id, { ratingAvg: 4.5, ratingParts: { quality: 4.8, punctuality: 4.2, price: 4.5 }, jobsDone: 7, tags: ["on_time"] }])),
+      reviews: async () => [
+        { job_id: 1, rating: 5, quality: 5, punctuality: 5, price: 5, body: "great", audio_url: null, tags: ["polite"], created_at: new Date().toISOString() },
+      ],
       priceRange: async (trade) => {
         tradesAsked.push(trade);
         return { low: 500, high: 1500, sample: 12 };
@@ -232,12 +234,14 @@ describe("detail", () => {
     });
     const id = await e.worker("plumber", f6, true);
     let d = await e.svc.detail(id, g10);
-    expect(d).toMatchObject({ rating_avg: 4.5, jobs_done: 7, tags: ["on_time"], available: true, price_range: { sample: 12 } });
+    expect(d).toMatchObject({
+      rating_avg: 4.5, rating_parts: { quality: 4.8, punctuality: 4.2, price: 4.5 }, jobs_done: 7, tags: ["on_time"], available: true, price_range: { sample: 12 },
+    });
     expect(d.reviews).toHaveLength(1);
     expect(d.reviews[0].rating).toBe(5);
     expect(d.distance_km).not.toBeNull();
     expect(tradesAsked).toEqual(["plumber"]);
-    expect(Object.keys(d).slice(-2)).toEqual(["reviews", "price_range"]);
+    expect(Object.keys(d).slice(-3)).toEqual(["rating_parts", "reviews", "price_range"]);
 
     await expect(e.svc.detail(999999, null)).rejects.toEqual(wantErr(404, "not_found"));
     await e.busy(id);
@@ -249,7 +253,7 @@ describe("detail", () => {
     const e = await newEnv();
     const id = await e.worker("plumber", f6, false);
     const raw = JSON.parse(JSON.stringify(await e.svc.detail(id, null)));
-    expect(raw).toMatchObject({ reviews: [], price_range: null, tags: [], name: "Worker", rating_avg: null, jobs_done: 0 });
+    expect(raw).toMatchObject({ reviews: [], price_range: null, tags: [], name: "Worker", rating_avg: null, rating_parts: null, jobs_done: 0 });
   });
 
   it("a null reviews result becomes []", async () => {

@@ -68,10 +68,10 @@ export const acceptHandler = (s: JobsService) =>
 export const rejectHandler = (s: JobsService) =>
   handle<OfferParams>(200, (_req, p, params) => s.reject(pathId(params.id, "id"), pathId(params.message_id, "message_id"), p.userId));
 
-// POST /api/jobs/{id}/status {status}
+// POST /api/jobs/{id}/status {status, code}: code is the start code, needed for in_progress
 export const statusHandler = (s: JobsService) =>
   handle<JobParams>(200, async (req, p, params) => {
     const id = pathId(params.id, "id");
-    const status = jsonOpt(jsonObject(await decodeJSON(req)).status, "string") ?? "";
-    return s.setJobStatus(id, p.userId, status);
+    const b = jsonObject(await decodeJSON(req));
+    return s.setJobStatus(id, p.userId, jsonOpt(b.status, "string") ?? "", jsonOpt(b.code, "string"));
   });

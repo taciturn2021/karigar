@@ -166,7 +166,7 @@ export async function reviewAnalyze(d: TaskDeps, jobId: number): Promise<void> {
   const lines = all.map((r) => {
     // The review just saved includes the voice transcript, which is not stored.
     const t = r.job_id === jobId ? text : (r.body ?? "");
-    return `${r.rating}/5: ${t.replaceAll("\n", " ")}`;
+    return `${r.rating}/5 (quality ${r.quality}, punctuality ${r.punctuality}, price ${r.price}): ${t.replaceAll("\n", " ")}`;
   });
   const summary = lines.length > 0 ? await d.ai.trustSummary(lines) : "";
   await d.workers.setTrustSummary(row.worker_id, summary);

@@ -44,6 +44,7 @@ CREATE TABLE jobs (
   status       TEXT NOT NULL DEFAULT 'requested'
                CHECK (status IN ('requested','confirmed','in_progress','completed','cancelled')),
   agreed_price INT,
+  start_code   TEXT CHECK (start_code ~ '^[0-9]{4}$'),  -- 4 digits, set when an offer is accepted; the worker needs it to start
   brief_ur        TEXT,          -- short Urdu summary for the worker, filled by the queue
   brief_audio_url TEXT,          -- its audio, played when the worker taps the speaker
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -72,7 +73,9 @@ CREATE INDEX ON messages (job_id, id);
 
 CREATE TABLE reviews (
   job_id     BIGINT PRIMARY KEY REFERENCES jobs(id),   -- one review per job
-  rating     INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  quality     INT NOT NULL CHECK (quality BETWEEN 1 AND 5),       -- quality of the work
+  punctuality INT NOT NULL CHECK (punctuality BETWEEN 1 AND 5),   -- came when agreed
+  price       INT NOT NULL CHECK (price BETWEEN 1 AND 5),         -- the price was fair
   body       TEXT,
   audio_url  TEXT,
   tags       TEXT[] NOT NULL DEFAULT '{}',
@@ -89,5 +92,5 @@ CREATE VIEW available_workers AS
 
 **Ownership rules (enforced in each `Service`)**
 - A user edits only their own profile; only the two parties of a job can read it or post to it.
-- Only the *other* party can accept an offer. Only the worker moves `confirmed → in_progress → completed`.
-- Only the job's customer can review, and only when status is `completed`.
+- Only the *other* party can accept an offer. Accepting sets `start_code`. Only the worker moves `confirmed → in_progress → completed`, and `in_progress` needs the start code, which only the customer is ever sent.
+- Only the job's customer can review, and only when status is `completed`. The overall rating of a review is the average of its three ratings; it is computed, not stored.

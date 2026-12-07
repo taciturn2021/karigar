@@ -1,8 +1,9 @@
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import type { Job, JobStatus, Trade } from '../contract'
+import type { Job, JobStatus, PriceRange, RatingParts, Review, Trade } from '../contract'
 import { play, playPrompt, toast } from '../lib/audio'
+import { verdict } from '../lib/fairprice'
 import { useT } from '../lib/i18n'
-import { km, TRADE_KEYS, TRADES, URGENCY } from '../lib/trades'
+import { km, rupees, TRADE_KEYS, TRADES, URGENCY } from '../lib/trades'
 import { Icon, type IconName } from './Icon'
 
 const WAVE = [9, 16, 12, 24, 18, 30, 14, 22, 28, 18, 10, 24, 32, 20, 13, 26, 18, 10, 15, 22, 12, 8]
@@ -174,6 +175,94 @@ export function StatTiles({ tiles }: { tiles: Tile[] }) {
           {t.note && <small className="muted">{t.note}</small>}
         </div>
       ))}
+    </div>
+  )
+}
+
+/**
+ * Fair price: the trade's usual range and, for a price, whether it is below, within or above it,
+ * in words with an icon, plus a small scale with a marker (decoration only; the words carry the meaning).
+ * Nothing without a range. With no price yet, only the usual range is shown.
+ */
+export function FairPriceMeter({ price, range, trade, live }: { price: number; range: PriceRange; trade: Trade; live?: boolean }) {
+  const t = useT()
+  if (!range) return null
+  const tr = TRADES[trade]
+  const name = trade === 'ac_technician' ? 'AC technician' : tr.en.toLowerCase()
+  const usual = t(`Usual for ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}: ${rupees(range.low)} to ${range.high.toLocaleString('en-PK')}`,
+    `${tr.ur} کی عام قیمت: ${range.low.toLocaleString('en-PK')} سے ${range.high.toLocaleString('en-PK')} روپے`)
+  if (!price) return <div className="fair-meter"><p className="fair-verdict"><strong>{t('Fair price', 'مناسب قیمت')}</strong></p><p className="caption muted">{usual}</p></div>
+  const v = verdict(price, range)
+  const words = { below: t('Below the usual range', 'عام قیمت سے کم'), within: t('Within the usual range', 'عام قیمت کے اندر'), above: t('Above the usual range', 'عام قیمت سے زیادہ') }[v]
+  // The scale runs from one range-width below the usual range to one above it; the marker stops at the ends.
+  const span = Math.max(range.high - range.low, 100)
+  const min = Math.max(0, range.low - span)
+  const at = (n: number) => Math.min(100, Math.max(0, ((n - min) / (range.high + span - min)) * 100))
+  return (
+    <div className={`fair-meter ${v}`}>
+      <p className="fair-verdict" aria-live={live ? 'polite' : undefined}>
+        <Icon name={v === 'below' ? 'ArrowDown' : v === 'above' ? 'ArrowUp' : 'Check'} />
+        <span><strong>{t('Fair price', 'مناسب قیمت')}:</strong> {words}</span>
+      </p>
+      <div className="fair-scale" aria-hidden="true" dir="ltr">
+        <span className="fair-band" style={{ left: `${at(range.low)}%`, width: `${at(range.high) - at(range.low)}%` }} />
+        <span className="fair-marker" style={{ left: `calc((100% - 4px) * ${at(price) / 100})` }} />
+      </div>
+      <p className="caption muted">{usual}</p>
+    </div>
+  )
+}
+
+/** One row of five stars as a native radio group with a label: big targets, arrow keys move between stars. */
+export function StarRow({ name, label, value, onChange }: { name: string; label: string; value: number; onChange: (n: number) => void }) {
+  const t = useT()
+  return (
+    <fieldset className="star-row">
+      <legend id={`stars-${name}`}>{label}</legend>
+      <div className="stars" role="radiogroup" aria-labelledby={`stars-${name}`} dir="ltr">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <label key={n} className={n <= value ? 'on' : ''}>
+            <input type="radio" name={name} value={n} checked={value === n} onChange={() => onChange(n)} aria-label={t(`${n} of 5 stars`, `5 میں سے ${n} ستارے`)} />
+            <Icon name="Star" />
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+/** The labels of the three ratings, in the order the API sends them. */
+export function useRatingLabels(): Record<keyof RatingParts, string> {
+  const t = useT()
+  return { quality: t('Quality of work', 'کام کا معیار'), punctuality: t('Punctuality', 'وقت کی پابندی'), price: t('Fair price', 'مناسب قیمت') }
+}
+
+/** The three average ratings as labelled bars, shown under the overall figure. */
+export function RatingBars({ parts }: { parts: RatingParts }) {
+  const labels = useRatingLabels()
+  return (
+    <ul className="rating-bars">
+      {(Object.keys(labels) as (keyof RatingParts)[]).map((k) => (
+        <li key={k}>
+          <span>{labels[k]}</span>
+          <span className="bar" aria-hidden="true"><span style={{ width: `${(parts[k] / 5) * 100}%` }} /></span>
+          <strong className="digits">{parts[k].toFixed(1)}</strong>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** One review on a profile: the overall rating, the three ratings, then the words or voice note. */
+export function ReviewItem({ r }: { r: Review }) {
+  const t = useT()
+  const labels = useRatingLabels()
+  return (
+    <div className="review">
+      <div className="row between"><strong className="digits">{r.rating} / 5</strong><span className="caption muted">{t('Completed job', 'مکمل کام')}</span></div>
+      <p className="caption muted review-parts">{(Object.keys(labels) as (keyof RatingParts)[]).map((k) => <span key={k}>{labels[k]} <span className="digits">{r[k]}</span></span>)}</p>
+      {r.body && <p dir="auto">{r.body}</p>}
+      {r.audio_url && <AudioMessage url={r.audio_url} />}
     </div>
   )
 }

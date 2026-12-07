@@ -96,7 +96,7 @@ describe("create", () => {
     const job = await e.svc.create(c, validInput(w));
     expect(job).toMatchObject({ status: statusRequested, customer: { id: c, role: "customer" }, worker: { id: w, trade: "plumber" }, reviewed: false });
     expect(Object.keys(job)).toEqual([
-      "id", "customer", "worker", "trade", "description", "urgency", "photo_url", "status", "agreed_price",
+      "id", "customer", "worker", "trade", "description", "urgency", "photo_url", "status", "agreed_price", "start_code",
       "brief_ur", "brief_audio_url", "created_at", "completed_at", "reviewed",
     ]);
     expect(job.created_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
@@ -181,7 +181,8 @@ describe("list and get", () => {
     expect(await code(e.svc.get(999999, c))).toBe("not_found");
     const res = await e.req("GET", jp(id), c, "customer");
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body)).toEqual(["job", "messages"]);
+    expect(Object.keys(res.body)).toEqual(["job", "messages", "price_range"]);
+    expect(res.body.price_range).toBeNull(); // no completed plumber jobs yet
     expect(res.body.messages).toHaveLength(2);
     expect(await e.req("GET", jp(id), stranger, "customer")).toMatchObject({ status: 404, body: { error: "not_found", message: "not found" } });
     for (const bad of ["abc", "0", "-1"]) {
@@ -337,6 +338,93 @@ describe("offers and status over HTTP", () => {
     const o = await mkOffer(e.db, id, w, 1500);
     expect((await e.svc.setJobStatus(id, c, statusCancelled)).status).toBe(statusCancelled);
     expect(await offerStatus(e.db, o)).toBe("rejected");
+  });
+});
+
+// The start code: made when an offer is accepted, shown only to the customer while the job is
+// confirmed, and needed by the worker to start. Wrong codes are limited per job.
+describe("start code", () => {
+  // confirmed books a job through the API and returns its id and the code the customer sees.
+  async function confirmed(e: Awaited<ReturnType<typeof newEnv>>) {
+    const c = await e.customer();
+    const w = await e.worker();
+    const id = await mkJob(e.db, c, w);
+    const res = await e.req("POST", jp(id, `/offers/${await mkOffer(e.db, id, w, 1500)}/accept`), c, "customer");
+    expect(res.status, res.text).toBe(200);
+    return { c, w, id, code: res.body.start_code as string };
+  }
+  const start = (e: Awaited<ReturnType<typeof newEnv>>, id: number, uid: number, role: string, code?: unknown) =>
+    e.req("POST", jp(id, "/status"), uid, role, code === undefined ? { status: "in_progress" } : { status: "in_progress", code });
+
+  it("only the customer ever receives the code", async () => {
+    const e = await newEnv();
+    const { c, w, id, code: sc } = await confirmed(e);
+    expect(sc).toMatch(/^\d{4}$/);
+    expect((await e.db.query("SELECT start_code FROM jobs WHERE id = $1", [id])).rows[0].start_code).toBe(sc);
+
+    // Customer: the code in the job detail and in the list.
+    expect((await e.req("GET", jp(id), c, "customer")).body.job.start_code).toBe(sc);
+    expect((await e.req("GET", "/api/jobs", c, "customer")).body[0].start_code).toBe(sc);
+
+    // Worker: never, in any response they get (detail, list, a failed start), not even as text.
+    const workerSaw = [
+      await e.req("GET", jp(id), w, "worker"),
+      await e.req("GET", "/api/jobs", w, "worker"),
+      await start(e, id, w, "worker", sc === "0000" ? "1111" : "0000"),
+    ];
+    expect(workerSaw[0].body.job.start_code).toBeNull();
+    expect(workerSaw[1].body[0].start_code).toBeNull();
+    for (const r of workerSaw) expect(r.text).not.toContain(`"${sc}"`);
+
+    // The worker accepting the customer's offer gets the job without the code.
+    const c2 = await e.customer();
+    const w2 = await e.worker();
+    const id2 = await mkJob(e.db, c2, w2);
+    const accepted = await e.req("POST", jp(id2, `/offers/${await mkOffer(e.db, id2, c2, 900)}/accept`), w2, "worker");
+    expect(accepted.status, accepted.text).toBe(200);
+    expect(accepted.body.start_code).toBeNull();
+    expect((await e.req("GET", jp(id2), c2, "customer")).body.job.start_code).toMatch(/^\d{4}$/);
+
+    // Once started the code is no longer sent, to anyone.
+    const started = await start(e, id, w, "worker", sc);
+    expect(started.status, started.text).toBe(200);
+    expect(started.body.start_code).toBeNull();
+    expect((await e.req("GET", jp(id), c, "customer")).body.job.start_code).toBeNull();
+  });
+
+  it("the worker starts only with the right code; the customer cannot start", async () => {
+    const e = await newEnv();
+    const { c, w, id, code: sc } = await confirmed(e);
+    const wrong = sc === "0000" ? "0001" : "0000";
+    expect(await start(e, id, c, "customer", sc)).toMatchObject({ status: 403, body: { error: "worker_only" } });
+    expect(await start(e, id, w, "worker")).toMatchObject({ status: 400, body: { error: "wrong_code", message: "the start code is wrong" } });
+    expect(await start(e, id, w, "worker", "")).toMatchObject({ status: 400, body: { error: "wrong_code" } });
+    expect(await start(e, id, w, "worker", wrong)).toMatchObject({ status: 400, body: { error: "wrong_code" } });
+    expect((await start(e, id, w, "worker", Number(sc))).body.message).toBe("invalid JSON body"); // a number is not the code
+    expect((await e.req("GET", jp(id), c, "customer")).body.job.status).toBe("confirmed");
+    const res = await start(e, id, w, "worker", sc);
+    expect(res.status, res.text).toBe(200);
+    expect(res.body.status).toBe("in_progress");
+    // Completing and cancelling need no code.
+    expect((await e.req("POST", jp(id, "/status"), w, "worker", { status: "completed" })).status).toBe(200);
+  });
+
+  it("5 wrong codes lock the job's start for a while, even with the right code", async () => {
+    const rdb = await testRedis();
+    const e = await newEnv({ redis: rdb });
+    const { w, id, code: sc } = await confirmed(e);
+    await rdb.del(`rl:startcode:${id}`); // ids restart per test schema; clear anything stale
+    const wrong = sc === "0000" ? "0001" : "0000";
+    for (let i = 0; i < 5; i++) expect((await start(e, id, w, "worker", wrong)).body.error, `try ${i + 1}`).toBe("wrong_code");
+    expect(await start(e, id, w, "worker", sc)).toMatchObject({ status: 429, body: { error: "too_many_attempts" } });
+    expect(await start(e, id, w, "worker", wrong)).toMatchObject({ status: 429 });
+    // The limit is per job: another job is not affected.
+    const other = await confirmed(e);
+    await rdb.del(`rl:startcode:${other.id}`);
+    expect((await start(e, other.id, other.w, "worker", other.code)).status).toBe(200);
+    // When the window has passed (the bucket is gone), the right code works.
+    await rdb.del(`rl:startcode:${id}`);
+    expect((await start(e, id, w, "worker", sc)).status).toBe(200);
   });
 });
 

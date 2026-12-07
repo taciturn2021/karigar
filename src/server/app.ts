@@ -61,7 +61,7 @@ export const media = () => new Media(config().mediaDir);
 export const workerStats = async (ids: number[]): Promise<Map<number, Stats>> => {
   const st = await reviews().stats(ids);
   for (const [id, n] of await jobs().jobsDone(ids)) {
-    st.set(id, { ...(st.get(id) ?? { ratingAvg: null, tags: [] }), jobsDone: n });
+    st.set(id, { ...(st.get(id) ?? { ratingAvg: null, ratingParts: null, tags: [] }), jobsDone: n });
   }
   return st;
 };

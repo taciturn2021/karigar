@@ -30,19 +30,26 @@ export type WorkerCard = {
 
 export type PriceRange = { low: number; high: number; sample: number };
 
+// RatingParts are the three star ratings of a review (or their averages): quality of the work,
+// punctuality and a fair price, each 1 to 5.
+export type RatingParts = { quality: number; punctuality: number; price: number };
+
 export type Review = {
   job_id: number;
-  rating: number;
+  rating: number; // overall: the average of the three parts, one decimal
+  quality: number;
+  punctuality: number;
+  price: number;
   body: string | null;
   audio_url: string | null;
   tags: string[];
   created_at: string;
 };
 
-export type WorkerDetail = WorkerCard & { reviews: Review[]; price_range: PriceRange | null };
+export type WorkerDetail = WorkerCard & { rating_parts: RatingParts | null; reviews: Review[]; price_range: PriceRange | null };
 
 // Stats are the review aggregates for one worker.
-export type Stats = { ratingAvg: number | null; jobsDone: number; tags: string[] };
+export type Stats = { ratingAvg: number | null; ratingParts: RatingParts | null; jobsDone: number; tags: string[] };
 
 // The four onboarding questions, in the order they are asked.
 export const onboardFields = ["name", "trade", "area", "years_exp"];
@@ -245,13 +252,14 @@ export class WorkersService {
     return this.queryCards("available_workers", from, where, args, order, 50);
   }
 
-  // detail returns the card plus reviews and the trade's price range.
+  // detail returns the card plus the three rating averages, reviews and the trade's price range.
   async detail(id: number, from: LatLng | null): Promise<WorkerDetail> {
     const c = await this.card(id, from);
     if (!c) throw errNotFound;
+    const rating_parts = (await this.d.stats([id])).get(id)?.ratingParts ?? null; // cached, like the card's
     const reviews = (await this.d.reviews(id)) ?? [];
     const price_range = await this.d.priceRange(c.trade);
-    return { ...c, reviews, price_range };
+    return { ...c, rating_parts, reviews, price_range };
   }
 
   // setTrustSummary stores the AI-written trust summary shown on the worker's profile (called from the queue).

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { Task } from '../components/Task'
-import { Alert, AudioMessage, Badge, Skeletons, StatePanel, StatTiles, TradeGrid } from '../components/ui'
+import { Alert, AudioMessage, Badge, RatingBars, ReviewItem, Skeletons, StatePanel, StatTiles, TradeGrid } from '../components/ui'
 import type { Trade } from '../contract'
 import { api, isWorkerBusy } from '../lib/api'
 import { play, toast } from '../lib/audio'
@@ -66,6 +66,7 @@ export function WorkerProfile({ id }: { id: number }) {
         <div className="stat"><strong>{w.jobs_done}</strong><small className="muted">{t('Jobs done', 'مکمل کام')}</small></div>
         <div className="stat"><strong>{w.years_exp ?? '—'}</strong><small className="muted">{t('Years', 'سال')}</small></div>
       </div>
+      {w.rating_parts && <RatingBars parts={w.rating_parts} />}
       {w.trust_summary && (
         <div className="trust-summary">
           <div className="row"><Icon name="MessageCircle" /><h3>{t('What customers say', 'گاہک کیا کہتے ہیں')}</h3></div>
@@ -76,13 +77,7 @@ export function WorkerProfile({ id }: { id: number }) {
       <section>
         <h2>{t('Reviews from completed jobs', 'مکمل کاموں کے ریویو')}</h2>
         {w.reviews.length === 0 && <p className="muted" style={{ marginTop: 12 }}>{t('No reviews yet. Reviews appear only after completed jobs.', 'ابھی کوئی ریویو نہیں۔ ریویو صرف کام مکمل ہونے کے بعد آتے ہیں۔')}</p>}
-        {w.reviews.map((r) => (
-          <div className="review" key={r.job_id}>
-            <div className="row between"><strong className="digits">{r.rating} / 5</strong><span className="caption muted">{t('Completed job', 'مکمل کام')}</span></div>
-            {r.body && <p dir="auto">{r.body}</p>}
-            {r.audio_url && <AudioMessage url={r.audio_url} />}
-          </div>
-        ))}
+        {w.reviews.map((r) => <ReviewItem key={r.job_id} r={r} />)}
       </section>
       {w.price_range && (
         <section className="card card-soft">
@@ -139,16 +134,11 @@ export function OwnProfile() {
         { label: t('Jobs done', 'مکمل کام'), value: String(w.jobs_done), icon: 'CircleCheck' },
         { label: t('Years', 'سال'), value: w.years_exp !== null ? String(w.years_exp) : '—', icon: 'Calendar' },
       ]} />
+      {w.rating_parts && <RatingBars parts={w.rating_parts} />}
       <div className="dash-grid">
         <section className="panel span-2">
           <header className="panel-head"><h2>{t('Reviews from completed jobs', 'مکمل کاموں کے ریویو')}</h2><span className="muted digits">{w.reviews.length}</span></header>
-          {w.reviews.length === 0 ? <p className="muted">{t('No reviews yet.', 'ابھی کوئی ریویو نہیں۔')}</p> : w.reviews.map((r) => (
-            <div className="review" key={r.job_id}>
-              <div className="row between"><strong className="digits">{r.rating} / 5</strong><span className="caption muted">{t('Completed job', 'مکمل کام')}</span></div>
-              {r.body && <p dir="auto">{r.body}</p>}
-              {r.audio_url && <AudioMessage url={r.audio_url} />}
-            </div>
-          ))}
+          {w.reviews.length === 0 ? <p className="muted">{t('No reviews yet.', 'ابھی کوئی ریویو نہیں۔')}</p> : w.reviews.map((r) => <ReviewItem key={r.job_id} r={r} />)}
         </section>
         <section className="panel">
           <header className="panel-head"><h2>{t('What customers see', 'گاہک کو کیا نظر آتا ہے')}</h2></header>

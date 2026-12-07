@@ -3,7 +3,7 @@ import { overflow, phoneSignIn, PHONE, prepare, watch, WORKER_NAME } from './sup
 
 // The main flow with two people on phones: a worker and a customer, each in their own browser.
 // Passes without AI: an unclassified problem falls back to choosing the trade by its picture.
-test('customer books, worker does the job, customer reviews', async ({ browser, request, baseURL }) => {
+test('customer books, worker starts with the code and does the job, customer reviews', async ({ browser, request, baseURL }) => {
   const origin = new URL(baseURL!).origin
   await prepare(request)
   const workerCtx = await browser.newContext({ viewport: PHONE })
@@ -85,19 +85,35 @@ test('customer books, worker does the job, customer reviews', async ({ browser, 
   await w.locator(`a[href="/app/jobs/${id}"]`).click({ timeout: 20_000 })
   await expect(w).toHaveURL(new RegExp(`/app/jobs/${id}$`))
   await w.locator(`a[href="/app/jobs/${id}/offer"]`).click()
+  // The offer screen shows the usual plumber price (from the seeded jobs) and judges the typed price live.
+  await expect(w.locator('.fair-meter')).toContainText('پلمبر کی عام قیمت')
+  await expect(w.getByRole('button', { name: /مناسب قیمت لگائیں/ })).toBeVisible()
   for (const key of ['1', '5', '00']) await w.locator('.keypad').getByRole('button', { name: key, exact: true }).click()
   await expect(w.locator('.price')).toHaveText('Rs 1,500')
+  await expect(w.locator('.fair-verdict')).toContainText(/عام قیمت (سے کم|کے اندر|سے زیادہ)/)
   await w.getByRole('button', { name: 'پیشکش بھیجیں' }).click()
   await expect(w).toHaveURL(new RegExp(`/app/jobs/${id}$`))
 
-  // The offer reaches the customer's chat (it refreshes every 4 s); the customer accepts.
-  await c.getByRole('button', { name: 'Accept price' }).click({ timeout: 20_000 })
+  // The offer reaches the customer's chat (it refreshes every 4 s) with the fair-price meter; the customer accepts.
+  const accept = c.getByRole('button', { name: 'Accept price' })
+  await expect(accept).toBeVisible({ timeout: 20_000 })
+  await expect(c.locator('.offer .fair-verdict')).toContainText(/Fair price: (Below|Within|Above) the usual range/)
+  await expect(c.locator('.offer .fair-meter')).toContainText(/Usual for a plumber: Rs [\d,]+ to [\d,]+/)
+  await accept.click()
   await expect(c).toHaveURL(new RegExp(`/app/jobs/${id}/status$`))
   await expect(c.getByRole('heading', { name: `Booked with ${WORKER_NAME}` })).toBeVisible()
 
-  // The worker's chat shows the job is booked; the worker starts and completes it.
+  // The customer's page shows the start code.
+  const code = (await c.locator('.start-code-digits').textContent())!.replace(/\s/g, '')
+  expect(code).toMatch(/^\d{4}$/)
+  expect(await overflow(c), 'customer job page with the code overflows at 375 px').toBe(0)
+
+  // The worker's chat shows the job is booked; the worker types the code on the pad, which starts the work, then completes it.
   await w.locator(`a[href="/app/jobs/${id}/status"]`).first().click({ timeout: 20_000 })
-  await w.getByRole('button', { name: 'کام شروع کریں' }).click()
+  await expect(w.locator('.start-code-digits')).toHaveCount(0)
+  expect(await overflow(w), 'worker start pad overflows at 375 px').toBe(0)
+  for (const d of code) await w.locator('.code-pad').getByRole('button', { name: d, exact: true }).click()
+  await expect(w.getByRole('heading', { name: 'کام جاری ہے' })).toBeVisible()
   await w.getByRole('button', { name: 'کام مکمل', exact: true }).click()
   await w.getByRole('button', { name: 'ہاں، مکمل' }).click()
   await expect(w.getByRole('heading', { name: 'کام مکمل ہو گیا' })).toBeVisible()
@@ -105,9 +121,15 @@ test('customer books, worker does the job, customer reviews', async ({ browser, 
   // The customer's job page shows the job complete (it refreshes every 5 s); the customer reviews it.
   await c.getByRole('link', { name: 'Leave a review' }).click({ timeout: 20_000 })
   await expect(c).toHaveURL(new RegExp(`/app/jobs/${id}/review$`))
-  await c.getByRole('button', { name: '5 star rating' }).click()
+  const submit = c.getByRole('button', { name: 'Submit review' })
+  await expect(submit).toBeDisabled()
+  await c.getByRole('radiogroup', { name: 'Quality of work' }).getByRole('radio', { name: '5 of 5 stars' }).check()
+  await c.getByRole('radiogroup', { name: 'Punctuality' }).getByRole('radio', { name: '4 of 5 stars' }).check()
+  await expect(submit).toBeDisabled() // all three are required
+  await c.getByRole('radiogroup', { name: 'Fair price' }).getByRole('radio', { name: '5 of 5 stars' }).check()
+  await expect(c.getByText('Overall 4.7 out of 5')).toBeVisible()
   await c.locator('#review').fill('Fixed the leak quickly and cleanly.')
-  await c.getByRole('button', { name: 'Submit review' }).click()
+  await submit.click()
   await expect(c.getByRole('heading', { name: 'Thank you for your review' })).toBeVisible()
 
   expect(problems.flat()).toEqual([])

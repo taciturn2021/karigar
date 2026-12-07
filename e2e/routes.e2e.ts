@@ -4,21 +4,24 @@ import { call, DESKTOP, G10, langCookies, overflow, PHONE, prepare, token, watch
 // Every address in both languages at phone and desktop size: it renders, with no console errors
 // (hydration warnings included), no failed requests from this site and no horizontal overflow.
 type Who = 'guest' | 'customer' | 'worker'
-let ids = { worker: 0, job: 0 }
+let ids = { worker: 0, job: 0, confirmed: 0 }
 let sessions: Record<'customer' | 'worker', unknown>
 
 test.beforeAll(async ({ request }) => {
   const ready = await prepare(request)
   sessions = ready.sessions as typeof sessions
   await call(request, 'worker', 'PUT', '/workers/me/online', { is_online: true })
-  const job = await call<{ id: number }>(request, 'customer', 'POST', '/jobs', {
-    worker_id: ready.workerId, trade: 'plumber', description: 'The kitchen tap is leaking', urgency: 'now', ...G10,
-  })
-  ids = { worker: ready.workerId, job: job.id }
+  const newJob = { worker_id: ready.workerId, trade: 'plumber', description: 'The kitchen tap is leaking', urgency: 'now', ...G10 }
+  const job = await call<{ id: number }>(request, 'customer', 'POST', '/jobs', newJob)
+  // A second job, booked: the customer's start code and the worker's code pad.
+  const booked = await call<{ id: number }>(request, 'customer', 'POST', '/jobs', { ...newJob, description: 'The geyser is not heating' })
+  const offer = await call<{ id: number }>(request, 'worker', 'POST', `/jobs/${booked.id}/messages`, { kind: 'offer', offer_price: 1500 })
+  await call(request, 'customer', 'POST', `/jobs/${booked.id}/offers/${offer.id}/accept`)
+  ids = { worker: ready.workerId, job: job.id, confirmed: booked.id }
 })
 
 test.afterAll(async ({ request }) => {
-  if (ids.job) await call(request, 'customer', 'POST', `/jobs/${ids.job}/status`, { status: 'cancelled' })
+  for (const id of [ids.job, ids.confirmed]) if (id) await call(request, 'customer', 'POST', `/jobs/${id}/status`, { status: 'cancelled' })
   await call(request, 'worker', 'PUT', '/workers/me/online', { is_online: false })
 })
 
@@ -29,7 +32,9 @@ const routes = (): [string, Who][] => [
   ['/app/workers', 'customer'], [`/app/workers/${ids.worker}`, 'customer'], ['/app/jobs', 'customer'],
   [`/app/jobs/${ids.job}`, 'customer'], [`/app/jobs/${ids.job}/offer`, 'customer'], [`/app/jobs/${ids.job}/status`, 'customer'],
   [`/app/jobs/${ids.job}/cancel`, 'customer'], [`/app/jobs/${ids.job}/review`, 'customer'],
+  [`/app/jobs/${ids.confirmed}/status`, 'customer'], [`/app/jobs/${ids.confirmed}`, 'customer'],
   ['/app', 'worker'], ['/app/jobs', 'worker'], [`/app/jobs/${ids.job}`, 'worker'], [`/app/jobs/${ids.job}/status`, 'worker'],
+  [`/app/jobs/${ids.confirmed}/status`, 'worker'],
   ['/app/profile', 'worker'], ['/app/profile/edit', 'worker'],
   ['/no-such-page', 'guest'], ['/app/jobs/abc', 'customer'],
 ]

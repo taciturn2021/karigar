@@ -169,6 +169,14 @@ describe("app", () => {
     const offer2: number = must(await call("POST", `/api/jobs/${job2}/messages`, wTok, { kind: "offer", offer_price: 1800 }), 201, "offer 2").id;
     obj = must(await call("POST", `/api/jobs/${jobId}/offers/${offerId}/accept`, cTok), 200, "accept");
     expect(obj).toMatchObject({ status: "confirmed", agreed_price: 1500 });
+    // The customer has the start code; the worker never sees it.
+    const startCode: string = must(await call("GET", `/api/jobs/${jobId}`, cTok), 200, "customer job").job.start_code;
+    expect(startCode).toMatch(/^\d{4}$/);
+    const asWorker = must(await call("GET", `/api/jobs/${jobId}`, wTok), 200, "worker job");
+    expect(asWorker.job.start_code).toBeNull();
+    expect(JSON.stringify(must(await call("GET", "/api/jobs", wTok), 200, "worker jobs"))).not.toContain(`"${startCode}"`);
+    // No plumber job is completed yet, so there is no usual price to compare offers with.
+    expect(asWorker.price_range).toBeNull();
 
     // --- The second customer's accept now fails: the worker is on another job.
     obj = must(await call("POST", `/api/jobs/${job2}/offers/${offer2}/accept`, c2Tok), 409, "accept 2");
@@ -179,15 +187,21 @@ describe("app", () => {
     list = must(await call("GET", "/api/workers?trade=plumber&lat=33.6938&lng=73.0652", c2Tok), 200, "search while busy");
     expect(list).toEqual([]);
 
-    // --- Worker does the job; customer reviews it.
-    for (const s of ["in_progress", "completed"]) must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: s }), 200, "status " + s);
-    must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ rating: "5", body: "Came in 20 minutes, fixed it properly" })), 201, "review");
+    // --- Worker arrives: the customer's code is needed to start (a wrong one is refused), then the job is done; customer reviews it.
+    const wrong = startCode === "0000" ? "1111" : "0000";
+    must(await call("POST", `/api/jobs/${jobId}/status`, cTok, { status: "in_progress", code: startCode }), 403, "customer starts");
+    expect(must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: "in_progress", code: wrong }), 400, "wrong code").error).toBe("wrong_code");
+    must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: "in_progress", code: startCode }), 200, "start with the code");
+    must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: "completed" }), 200, "complete");
+    must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ quality: "5" })), 400, "review without all three ratings");
+    obj = must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ quality: "5", punctuality: "5", price: "4", body: "Came in 20 minutes, fixed it properly" })), 201, "review");
+    expect(obj).toMatchObject({ rating: 4.7, quality: 5, punctuality: 5, price: 4 });
     expect(queued.reviewAnalyze).toHaveBeenCalledWith(jobId);
-    must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ rating: "4" })), 409, "second review");
+    must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ quality: "4", punctuality: "4", price: "4" })), 409, "second review");
 
     // --- The next customer sees the trust information.
     obj = must(await call("GET", `/api/workers/${workerId}`, c2Tok), 200, "worker detail");
-    expect(obj).toMatchObject({ rating_avg: 5, jobs_done: 1 });
+    expect(obj).toMatchObject({ rating_avg: 4.7, rating_parts: { quality: 5, punctuality: 5, price: 4 }, jobs_done: 1 });
     expect(obj.reviews).toHaveLength(1);
     obj = must(await call("GET", `/api/jobs/${jobId}`, cTok), 200, "job detail");
     expect(obj.job.reviewed).toBe(true);

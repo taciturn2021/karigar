@@ -588,3 +588,49 @@ html[dir=rtl] .role-words{text-align:right}
 .other-door:hover{background:var(--muted)}
 .other-door .icon{width:28px;height:28px;flex-shrink:0;color:var(--primary)}
 @media(max-width:479px){.role-tile .role-words .role-ur{font-size:24px}.role-tile .role-words .role-en{font-size:18px}}
+
+/* ---------- Fair price meter (offers in the chat and on the offer screen) ---------- */
+/* The words and icon carry the verdict; the scale is decoration: the usual range as a band, the price as a marker. */
+.fair-meter{display:flex;flex-direction:column;gap:8px}
+.fair-verdict{display:flex;align-items:flex-start;gap:8px;margin:0}
+.fair-verdict .icon{width:20px;height:20px;flex-shrink:0;margin-top:2px}
+.fair-meter.within .fair-verdict{color:var(--primary)}
+.fair-meter.below .fair-verdict,.fair-meter.above .fair-verdict{color:var(--warning-foreground)}
+.fair-scale{position:relative;height:10px;border-radius:5px;background:var(--muted);border:1px solid var(--border);margin:6px 0}
+.fair-band{position:absolute;top:-1px;bottom:-1px;border-radius:5px;background:var(--accent-border)}
+.fair-marker{position:absolute;top:-6px;width:4px;height:20px;border-radius:2px;background:var(--ink)}
+.fair-offer{display:flex;flex-direction:column;gap:12px}
+
+/* ---------- Star ratings: one radio group per row; the radio covers its star so the whole star is the target ---------- */
+.star-row{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:8px}
+.star-row legend{padding:0;margin-bottom:8px;font-weight:600}
+/* Five stars always fit on one line: each shrinks from 56px to at least 44px wide on the narrowest phones. */
+.stars{display:flex;gap:6px;justify-content:center}
+.stars label{position:relative;flex:0 1 56px;min-width:44px;min-height:56px;border-radius:12px;border:1px solid var(--input);background:var(--background);color:var(--primary);display:grid;place-items:center;cursor:pointer}
+.stars label.on{background:var(--accent);border-color:var(--primary)}
+.stars label.on svg{fill:currentColor}
+.stars input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.stars label:has(input:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
+
+/* The three average ratings under the overall figure */
+.rating-bars{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.rating-bars li{display:grid;grid-template-columns:minmax(0,1fr) minmax(64px,1.2fr) auto;align-items:center;gap:12px}
+.rating-bars .bar{height:8px;border-radius:4px;background:var(--muted);border:1px solid var(--border);overflow:hidden;direction:ltr}
+.rating-bars .bar>span{display:block;height:100%;background:var(--primary)}
+.review-parts{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0}
+
+/* ---------- Start code: shown large to the customer, typed on a number pad by the worker ---------- */
+.start-code{display:flex;flex-direction:column;gap:8px;text-align:center}
+.start-code-digits{font-size:48px;font-weight:700;line-height:1.2;letter-spacing:.12em;margin:0;white-space:nowrap}
+.start-pad{display:flex;flex-direction:column;gap:12px}
+.code-boxes{position:relative;display:flex;justify-content:center;gap:10px}
+.code-box{width:56px;height:64px;border:2px solid var(--input);border-radius:12px;display:grid;place-items:center;font:700 30px var(--font-sans);background:var(--background)}
+.code-box.current{border-color:var(--ink)}
+/* The numeric field sits invisibly over the boxes: tapping them opens the phone's number keyboard. 16px stops iOS zooming in. */
+.code-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;padding:0;margin:0}
+.code-boxes:has(.code-input:focus-visible) .code-box.current{outline:3px solid var(--ring);outline-offset:2px}
+.code-error{min-height:1.5em;margin:0;text-align:center;color:var(--destructive-text);font-weight:600}
+.code-pad button{min-height:64px}
+.code-boxes.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+@media(max-width:359px){.code-boxes{gap:6px}.code-box{width:52px;height:60px}.start-code-digits{font-size:40px}}

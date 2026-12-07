@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { describe, expect, it } from "vitest";
 import { code, mkJob, mkOffer, mkUser, offerStatus, testDb } from "../testutil";
-import { acceptOffer, rejectOffer, setStatus, statusCancelled, statusCompleted, statusConfirmed, statusInProgress } from "./booking";
+import { acceptOffer, newStartCode, rejectOffer, setStatus, statusCancelled, statusCompleted, statusConfirmed, statusInProgress } from "./booking";
 
 const activeJobs = async (db: pg.Pool, worker: number): Promise<number> =>
   Number((await db.query(`SELECT count(*) FROM jobs WHERE worker_id = $1 AND status IN ('confirmed','in_progress')`, [worker])).rows[0].count);
@@ -33,6 +33,17 @@ describe("booking", () => {
       }
       await freeWorker(db, worker);
     }
+  });
+
+  it("start codes are 4 digits, leading zeros kept", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 2000; i++) {
+      const c = newStartCode();
+      expect(c).toMatch(/^\d{4}$/);
+      seen.add(c);
+    }
+    expect(seen.size).toBeGreaterThan(1500); // random, not a counter or a constant
+    expect([...seen].some((c) => c.startsWith("0"))).toBe(true);
   });
 
   it("double accept of the same offer", async () => {
@@ -84,12 +95,17 @@ describe("booking", () => {
     const cust = await mkUser(db, "customer");
     const job = await mkJob(db, cust, worker);
 
-    expect(await code(setStatus(db, job, worker, statusInProgress))).toBe("invalid_status"); // start before confirm
-    await acceptOffer(db, job, await mkOffer(db, job, worker, 900), cust);
-    expect(await code(setStatus(db, job, cust, statusInProgress))).toBe("worker_only");
+    expect(await code(setStatus(db, job, worker, statusInProgress, { code: "1234" }))).toBe("invalid_status"); // start before confirm
+    const { start_code } = await acceptOffer(db, job, await mkOffer(db, job, worker, 900), cust);
+    expect(start_code).toMatch(/^\d{4}$/);
+    expect(await code(setStatus(db, job, cust, statusInProgress, { code: start_code }))).toBe("worker_only");
     expect(await code(setStatus(db, job, worker, statusCompleted))).toBe("invalid_status"); // complete before start
     expect(await code(setStatus(db, job, worker, "bogus"))).toBe("bad_request");
-    expect((await setStatus(db, job, worker, statusInProgress)).status).toBe(statusInProgress);
+    expect(await code(setStatus(db, job, worker, statusInProgress))).toBe("wrong_code"); // no code
+    expect(await code(setStatus(db, job, worker, statusInProgress, { code: start_code === "0000" ? "9999" : "0000" }))).toBe("wrong_code");
+    // A refused attempt stops before the code is compared.
+    expect(await code(setStatus(db, job, worker, statusInProgress, { code: start_code, attempt: async () => false }))).toBe("too_many_attempts");
+    expect((await setStatus(db, job, worker, statusInProgress, { code: start_code })).status).toBe(statusInProgress);
     const j = await setStatus(db, job, worker, statusCompleted);
     expect(j.status).toBe(statusCompleted);
     expect(j.completed_at).toBeInstanceOf(Date);

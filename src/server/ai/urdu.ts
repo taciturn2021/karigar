@@ -173,11 +173,11 @@ export async function reviewTags(g: Gateway, text: string): Promise<string[]> {
 }
 
 const trustPrompt = `You write the trust summary customers see on a tradesperson's profile.
-Input: the worker's recent reviews, one per line as "<stars>/5: <text>". Text may be Urdu script, Roman Urdu or English, or missing.
+Input: the worker's recent reviews, one per line as "<overall stars>/5 (quality <1-5>, punctuality <1-5>, price <1-5>): <text>". Price stars rate how fair the price was. Text may be Urdu script, Roman Urdu or English, or missing.
 Output ONLY 1 or 2 short English sentences (under 200 characters) on what customers consistently say, e.g. "Punctual and tidy; most customers call the price fair."
 Mention only what the reviews support. No names, no quotes, no star counts.`;
 
-// trustSummary writes the profile summary from review lines ("5/5: text").
+// trustSummary writes the profile summary from review lines ("4.7/5 (quality 5, punctuality 4, price 5): text").
 export function trustSummary(g: Gateway, reviews: string[]): Promise<string> {
   return g.llm(trustPrompt, reviews.join("\n"), (t) => t !== "" && [...t].length <= 300);
 }

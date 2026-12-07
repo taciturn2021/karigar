@@ -21,8 +21,11 @@ export type WorkerCard = {
   rating_avg: number | null; jobs_done: number; trust_summary: string | null; tags: string[];
 };
 export type PriceRange = { low: number; high: number; sample: number } | null;
-export type Review = { job_id: number; rating: number; body: string | null; audio_url: string | null; tags: string[]; created_at: string };
-export type WorkerDetail = WorkerCard & { reviews: Review[]; price_range: PriceRange };
+export type RatingParts = { quality: number; punctuality: number; price: number };   // stars 1 to 5, or their averages
+export type Review = { job_id: number; rating: number;                 // rating: overall, the average of the three, one decimal
+                       quality: number; punctuality: number; price: number;
+                       body: string | null; audio_url: string | null; tags: string[]; created_at: string };
+export type WorkerDetail = WorkerCard & { rating_parts: RatingParts | null; reviews: Review[]; price_range: PriceRange };
 
 export type Problem = { trade: Trade | null; trade_confidence: number; urgency: Urgency;
                  description: string; photo_url: string | null; price_range: PriceRange };
@@ -30,6 +33,7 @@ export type Problem = { trade: Trade | null; trade_confidence: number; urgency: 
 export type Job = { id: number; customer: User; worker: WorkerCard; trade: Trade; description: string;
              urgency: Urgency; photo_url: string | null; status: JobStatus;
              agreed_price: number | null;
+             start_code: string | null;   // 4 digits; only to the customer, only while confirmed
              brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; arrive via job.updated
              created_at: string; completed_at: string | null; reviewed: boolean };
 export type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | 'voice' | 'offer';

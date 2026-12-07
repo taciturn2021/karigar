@@ -198,7 +198,7 @@ gen AS (
          ELSE (i * 3) % 14 END AS ridx,
     CASE WHEN i IN (17, 71) THEN 1
          WHEN i % 15 = 4 THEN 2 + (i / 15) % 2
-         WHEN i % 4 = 0 THEN 4 ELSE 5 END AS rating
+         WHEN i % 4 = 0 THEN 4 ELSE 5 END AS base_rating
   FROM generate_series(1, 95) i
   CROSS JOIN pool
   JOIN users u ON u.firebase_uid = 'seed-' || pool.a[(i - 1) % 37 + 1]
@@ -219,8 +219,17 @@ ins AS (
   ORDER BY i
   RETURNING id, worker_id, created_at, completed_at, status
 )
-INSERT INTO reviews (job_id, rating, body, audio_url, tags, created_at)
-SELECT ins.id, g.rating, rv.body, NULL, rv.tags,
+-- Three ratings per review around the job's base rating: one of four deterministic
+-- patterns (by job number) nudges a part up or down, clamped to 1..5, so the average stays close.
+-- A review that complains about lateness or price gets one star less for that part.
+INSERT INTO reviews (job_id, quality, punctuality, price, body, audio_url, tags, created_at)
+SELECT ins.id,
+       least(5, greatest(1, g.base_rating + (ARRAY[0, 0, 1, 0])[(g.i / 3) % 4 + 1])),
+       least(5, greatest(1, g.base_rating + (ARRAY[0, -1, 0, 1])[(g.i / 3) % 4 + 1]
+                                     - CASE WHEN (g.rkind, g.ridx) IN (('mid', 0), ('low', 0)) THEN 1 ELSE 0 END)),
+       least(5, greatest(1, g.base_rating + (ARRAY[0, 1, -1, -1])[(g.i / 3) % 4 + 1]
+                                     - CASE WHEN (g.rkind, g.ridx) IN (('mid', 1), ('low', 1)) THEN 1 ELSE 0 END)),
+       rv.body, NULL, rv.tags,
        ins.completed_at + (1 + g.i % 3) * interval '1 hour'
 FROM ins
 JOIN gen g ON g.worker_id = ins.worker_id AND g.created_at = ins.created_at
@@ -233,7 +242,7 @@ ON CONFLICT (job_id) DO NOTHING;
 -- ---------------------------------------------------------------------------
 WITH s AS (
   SELECT j.worker_id,
-         avg(r.rating) AS avg_rating,
+         avg((r.quality + r.punctuality + r.price) / 3.0) AS avg_rating,
          count(*) FILTER (WHERE 'on_time'    = ANY(r.tags)) AS ot,
          count(*) FILTER (WHERE 'fair_price' = ANY(r.tags)) AS fp,
          count(*) FILTER (WHERE 'clean_work' = ANY(r.tags)) AS cw,

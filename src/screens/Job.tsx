@@ -2,17 +2,18 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Hero } from '../components/Hero'
 import { Icon } from '../components/Icon'
 import { JobAside, Task } from '../components/Task'
-import { Alert, AudioMessage, Badge, JobCard, Keypad, Skeletons, StatePanel, Timeline } from '../components/ui'
-import type { Job, Message } from '../contract'
+import { Alert, AudioMessage, Badge, FairPriceMeter, JobCard, Keypad, Skeletons, StarRow, StatePanel, Timeline, useRatingLabels } from '../components/ui'
+import type { Job, Message, PriceRange, RatingParts } from '../contract'
 import { api, isWorkerBusy, type Me } from '../lib/api'
 import { play, toast, useRecorder } from '../lib/audio'
 import { errorText } from '../lib/errors'
 import { useT } from '../lib/i18n'
 import { Link, navigate, Redirect } from '../lib/router'
 import { useLoad, useMe } from '../lib/session'
+import { fairPrice } from '../lib/fairprice'
 import { isActive, rupees } from '../lib/trades'
 
-type Loaded = { job: Job; messages: Message[] }
+type Loaded = { job: Job; messages: Message[]; price_range: PriceRange }
 
 /** Loads a job for whoever is signed in, with shared loading and error states. */
 function JobPage({ id, screen, poll, children }: { id: number; screen: string; poll?: number; children: (data: Loaded, me: Me, reload: () => void) => ReactNode }) {
@@ -58,7 +59,7 @@ function Bubble({ m, mine, worker }: { m: Message; mine: boolean; worker: boolea
   )
 }
 
-function Offer({ m, job, me, onDone }: { m: Message; job: Job; me: Me; onDone: (e?: unknown) => void }) {
+function Offer({ m, job, me, range, onDone }: { m: Message; job: Job; me: Me; range: PriceRange; onDone: (e?: unknown) => void }) {
   const t = useT()
   const worker = me.user.role === 'worker'
   const mine = m.sender_id === me.user.id
@@ -86,6 +87,7 @@ function Offer({ m, job, me, onDone }: { m: Message; job: Job; me: Me; onDone: (
     <div className="offer">
       <p className="muted">{mine ? t('Your offer', 'آپ کی پیشکش') : worker ? t('Customer’s offer', 'گاہک کی پیشکش') : t(`${first}’s price offer`, `${first} کی قیمت کی پیشکش`)}</p>
       <p className="price">{rupees(m.offer_price ?? 0)}</p>
+      <FairPriceMeter price={m.offer_price ?? 0} range={range} trade={job.trade} />
       {m.offer_status === 'pending' && !mine && job.status === 'requested' ? (
         <div className="offer-actions">
           <button className="button" type="button" disabled={busy} onClick={() => answer(true)}><Icon name="Check" />{t('Accept price', 'قیمت منظور')}</button>
@@ -113,7 +115,7 @@ export function Chat({ id }: { id: number }) {
 
   return (
     <JobPage id={id} screen="15-customer-chat" poll={4000}>
-      {({ job, messages }, me, reload) => {
+      {({ job, messages, price_range }, me, reload) => {
         const worker = me.user.role === 'worker'
         const first = job.worker.name
         if (busy) return (
@@ -165,7 +167,7 @@ export function Chat({ id }: { id: number }) {
               </Link>
             )}
             {messages.map((m) => m.kind === 'offer'
-              ? <Offer key={m.id} m={m} job={job} me={me} onDone={(e) => {
+              ? <Offer key={m.id} m={m} job={job} me={me} range={price_range} onDone={(e) => {
                   if (isWorkerBusy(e)) setBusy('busy')
                   else if (e) toast(t('That didn’t go through. Try again.', 'نہیں ہو سکا۔ دوبارہ کوشش کریں۔'))
                   else reload()
@@ -197,7 +199,7 @@ export function MakeOffer({ id }: { id: number }) {
   const t = useT()
   return (
     <JobPage id={id} screen="17-customer-offer">
-      {({ job }, me) => {
+      {({ job, price_range }, me) => {
         const worker = me.user.role === 'worker'
         if (job.status !== 'requested') return (
           <Task screen="17-customer-offer" worker={worker}>
@@ -225,6 +227,14 @@ export function MakeOffer({ id }: { id: number }) {
               <p className="muted">{t('Pakistani rupees', 'روپے')}</p>
               <p className="price" aria-live="polite">{rupees(Number(value || 0))}</p>
             </section>
+            {price_range && (
+              <section className="card card-soft fair-offer">
+                <FairPriceMeter price={Number(value || 0)} range={price_range} trade={job.trade} live />
+                <button className="button outline full" type="button" onClick={() => setValue(String(fairPrice(price_range)))}>
+                  <Icon name="Banknote" />{t(`Use fair price (${rupees(fairPrice(price_range))})`, `مناسب قیمت لگائیں (${fairPrice(price_range).toLocaleString('en-PK')} روپے)`)}
+                </button>
+              </section>
+            )}
             <Keypad onChange={setValue} />
             {state === 'error' && <Alert tone="error" title={t('Offer not sent', 'پیشکش نہیں گئی')} text={t('Your amount is kept. Try again.', 'آپ کی رقم محفوظ ہے۔ دوبارہ کوشش کریں۔')} />}
             <button className="button full" type="button" onClick={send} disabled={!Number(value) || state === 'sending'}>
@@ -238,6 +248,72 @@ export function MakeOffer({ id }: { id: number }) {
   )
 }
 
+/** A review's overall rating as the API computes it: the average of the three, one decimal. */
+const overall = (r: RatingParts) => Math.round(((r.quality + r.punctuality + r.price) / 3) * 10) / 10
+
+/**
+ * The worker types the 4-digit start code the customer tells them: big keys, or a keyboard (digits
+ * and Backspace anywhere on the page, or the hidden numeric field behind the boxes). The fourth
+ * digit sends it; a wrong code shakes the boxes, clears them and says why.
+ */
+function StartPad({ id, onStarted }: { id: number; onStarted: () => void }) {
+  const t = useT()
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [shake, setShake] = useState(false)
+  async function submit(c: string) {
+    setBusy(true)
+    try {
+      await api.startJob(id, c)
+      toast(t('Work started', 'کام شروع ہو گیا'))
+      onStarted()
+    } catch (e) {
+      setCode('')
+      setShake(true)
+      setError(errorText(e, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+  function enter(next: string) {
+    if (busy) return
+    setError('')
+    setCode(next)
+    if (next.length === 4) void submit(next)
+  }
+  const press = (k: string) => enter(k === 'Delete' ? code.slice(0, -1) : (code + k).slice(0, 4))
+  // A physical keyboard works without first focusing the pad; typing into another field is left alone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable]')) return
+      if (/^[0-9]$/.test(e.key)) press(e.key)
+      else if (e.key === 'Backspace' || e.key === 'Delete') press('Delete')
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  return (
+    <section className="start-pad">
+      <label className="field" htmlFor="start-code">{t('Code from the customer', 'گاہک کا بتایا ہوا کوڈ')}</label>
+      <div className={`code-boxes ${shake ? 'shake' : ''}`} dir="ltr" onAnimationEnd={() => setShake(false)}>
+        <input id="start-code" className="code-input" inputMode="numeric" pattern="[0-9]*" autoComplete="off" maxLength={4} value={code} disabled={busy}
+          aria-describedby="start-code-error" onChange={(e) => enter(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+        {[0, 1, 2, 3].map((i) => <span key={i} className={`code-box ${i === code.length ? 'current' : ''}`} aria-hidden="true">{code[i] ?? ''}</span>)}
+      </div>
+      <p className="code-error" id="start-code-error" role="alert">{error}</p>
+      <div className="keypad code-pad">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => <button key={k} type="button" aria-label={k} disabled={busy} onClick={() => press(k)}>{k}</button>)}
+        <span />
+        <button type="button" aria-label="0" disabled={busy} onClick={() => press('0')}>0</button>
+        <button type="button" aria-label={t('Delete', 'مٹائیں')} disabled={busy} onClick={() => press('Delete')}><Icon name="Delete" /></button>
+      </div>
+    </section>
+  )
+}
+
 export function JobStatus({ id }: { id: number }) {
   const [confirming, setConfirming] = useState(false)
   const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
@@ -247,13 +323,13 @@ export function JobStatus({ id }: { id: number }) {
       {({ job }, me, reload) => {
         const worker = me.user.role === 'worker'
         const first = job.worker.name
-        async function move(status: 'in_progress' | 'completed') {
+        async function complete() {
           setState('saving')
           try {
-            await api.setStatus(id, status)
+            await api.setStatus(id, 'completed')
             setConfirming(false)
             setState('idle')
-            toast(status === 'in_progress' ? t('Work started', 'کام شروع ہو گیا') : t('Job marked complete', 'کام مکمل ہو گیا'))
+            toast(t('Job marked complete', 'کام مکمل ہو گیا'))
             reload()
           } catch {
             setState('error')
@@ -280,7 +356,7 @@ export function JobStatus({ id }: { id: number }) {
           const hero = job.status === 'requested'
             ? <Hero tone="wait" icon="MessageCircle" title={t('Agree the price', 'قیمت طے کریں')} hint={t('Talk to the customer and send your price.', 'گاہک سے بات کریں اور اپنی قیمت بھیجیں۔')} />
             : job.status === 'confirmed'
-              ? <Hero tone="go" icon="CircleCheck" title={t('Job confirmed', 'کام پکا ہو گیا')} hint={t('Go to the customer, then press Start work.', 'گاہک کے پاس پہنچ کر ’کام شروع کریں‘ دبائیں۔')} />
+              ? <Hero tone="go" icon="CircleCheck" title={t('Job confirmed', 'کام پکا ہو گیا')} hint={t('Go to the customer and ask for the 4-digit code. Type it below to start work.', 'گاہک کے پاس پہنچ کر ان سے 4 ہندسوں کا کوڈ پوچھیں۔ کام شروع کرنے کے لیے نیچے لکھیں۔')} />
               : job.status === 'in_progress'
                 ? confirming
                   ? <Hero tone="work" icon="Wrench" title={t('Is the work complete?', 'کام مکمل ہو گیا؟')} hint={t('If the work is finished, press Yes, complete.', 'کام ختم ہو گیا ہے تو ’ہاں، مکمل‘ دبائیں۔')} />
@@ -294,12 +370,10 @@ export function JobStatus({ id }: { id: number }) {
               <JobCard job={job} worker />
               {price}
               {saveError}
-              {job.status === 'confirmed' && (
-                <button className="button full" type="button" disabled={state === 'saving'} onClick={() => move('in_progress')}><Icon name="Play" />{t('Start work', 'کام شروع کریں')}</button>
-              )}
+              {job.status === 'confirmed' && <StartPad id={id} onStarted={reload} />}
               {job.status === 'in_progress' && (confirming ? (
                 <>
-                  <button className="button full" type="button" disabled={state === 'saving'} onClick={() => move('completed')}><Icon name="Check" />{t('Yes, complete', 'ہاں، مکمل')}</button>
+                  <button className="button full" type="button" disabled={state === 'saving'} onClick={complete}><Icon name="Check" />{t('Yes, complete', 'ہاں، مکمل')}</button>
                   <button className="button outline full" type="button" onClick={() => setConfirming(false)}><Icon name="ArrowRight" />{t('Not yet', 'ابھی نہیں')}</button>
                 </>
               ) : <button className="button full" type="button" onClick={() => setConfirming(true)}><Icon name="CircleCheck" />{t('Work complete', 'کام مکمل')}</button>)}
@@ -326,6 +400,13 @@ export function JobStatus({ id }: { id: number }) {
           <Task screen="19-customer-job" aside={<JobAside job={job} worker={false} />}>
             <Timeline status={job.status} />
             {hero}
+            {job.status === 'confirmed' && job.start_code && (
+              <section className="card card-accent start-code">
+                <p className="muted">{t('Start code', 'کام شروع کرنے کا کوڈ')}</p>
+                <p className="start-code-digits digits" dir="ltr">{job.start_code.split('').join(' ')}</p>
+                <p>{t('Tell this code to the worker when they arrive, so work starts only with the right person.', 'کاریگر پہنچے تو انہیں یہ کوڈ بتائیں، تاکہ کام صرف صحیح شخص کے ساتھ شروع ہو۔')}</p>
+              </section>
+            )}
             <JobCard job={job} />
             {price}
             {job.status === 'completed' && (job.reviewed
@@ -375,15 +456,15 @@ export function CancelJob({ id }: { id: number }) {
   )
 }
 
-const RATING = [['', ''], ['Poor', 'خراب'], ['Fair', 'ٹھیک'], ['Good', 'اچھا'], ['Very good', 'بہت اچھا'], ['Excellent', 'بہترین']] as const
-
 export function ReviewJob({ id }: { id: number }) {
-  const [rating, setRating] = useState(0)
+  const [stars, setStars] = useState<RatingParts>({ quality: 0, punctuality: 0, price: 0 })
   const [body, setBody] = useState('')
   const [clip, setClip] = useState<Blob | null>(null)
   const [state, setState] = useState<'idle' | 'saving' | 'error' | 'done'>('idle')
   const rec = useRecorder(setClip)
   const t = useT()
+  const labels = useRatingLabels()
+  const chosen = stars.quality > 0 && stars.punctuality > 0 && stars.price > 0
   return (
     <JobPage id={id} screen="22-customer-review">
       {({ job }, me) => {
@@ -403,7 +484,7 @@ export function ReviewJob({ id }: { id: number }) {
         async function submit() {
           setState('saving')
           try {
-            await api.review(id, { rating, body: body.trim() || undefined, audio: clip ?? undefined })
+            await api.review(id, { ...stars, body: body.trim() || undefined, audio: clip ?? undefined })
             setState('done')
             toast(t('Review sent. Thank you.', 'ریویو بھیج دیا۔ شکریہ۔'))
           } catch {
@@ -415,15 +496,13 @@ export function ReviewJob({ id }: { id: number }) {
         return (
           <Task screen="22-customer-review" aside={<JobAside job={job} worker={false} />}>
             <Timeline status={job.status} />
-            <div className="section-heading"><h1>{t(`Rate ${first}’s work`, `${first} کا کام کیسا رہا؟`)}</h1><p className="muted">{t('Stars are required. A voice note or written review is optional.', 'ستارے دینا ضروری ہے۔ آواز یا لکھا ہوا ریویو آپ کی مرضی ہے۔')}</p></div>
-            <div className="review-stars" role="group" aria-label={t('Rating', 'ریٹنگ')}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} type="button" className={n <= rating ? 'selected' : ''} aria-pressed={n <= rating} aria-label={t(`${n} star rating`, `${n} ستارے`)} onClick={() => setRating(n)}>
-                  <Icon name="Star" />
-                </button>
-              ))}
-            </div>
-            <p className="center caption muted">{rating ? t(`${rating} out of 5 · ${RATING[rating][0]}`, `5 میں سے ${rating} · ${RATING[rating][1]}`) : t('Choose a rating', 'ستارے چنیں')}</p>
+            <div className="section-heading"><h1>{t(`Rate ${first}’s work`, `${first} کا کام کیسا رہا؟`)}</h1><p className="muted">{t('Give stars for all three. A voice note or written review is optional.', 'تینوں کے لیے ستارے دیں۔ آواز یا لکھا ہوا ریویو آپ کی مرضی ہے۔')}</p></div>
+            {(Object.keys(labels) as (keyof RatingParts)[]).map((k) => (
+              <StarRow key={k} name={k} label={labels[k]} value={stars[k]} onChange={(n) => setStars((s) => ({ ...s, [k]: n }))} />
+            ))}
+            <p className="center caption muted" aria-live="polite">{chosen
+              ? t(`Overall ${overall(stars)} out of 5`, `مجموعی طور پر 5 میں سے ${overall(stars)}`)
+              : t('Choose stars in each row', 'ہر قطار میں ستارے چنیں')}</p>
             <div className="mic-zone">
               <button className={`mic ${recording ? 'recording' : ''}`} type="button" onClick={rec.toggle} aria-pressed={recording}
                 aria-label={recording ? t('Stop recording', 'ریکارڈنگ روکیں') : t('Record a voice review', 'بول کر ریویو دیں')}><Icon name="Mic" /></button>
@@ -435,7 +514,7 @@ export function ReviewJob({ id }: { id: number }) {
               <textarea id="review" placeholder={t('What should the next customer know?', 'اگلے گاہک کو کیا جاننا چاہیے؟')} value={body} onChange={(e) => setBody(e.target.value)} />
             </label>
             {state === 'error' && <Alert tone="error" title={t('Review not sent', 'ریویو نہیں گیا')} text={t('Your rating and words are kept. Try again.', 'آپ کی ریٹنگ اور الفاظ محفوظ ہیں۔ دوبارہ کوشش کریں۔')} />}
-            <button className="button full" type="button" onClick={submit} disabled={!rating || state === 'saving'}>
+            <button className="button full" type="button" onClick={submit} disabled={!chosen || state === 'saving'}>
               <Icon name={state === 'saving' ? 'LoaderCircle' : 'Check'} />{t('Submit review', 'ریویو بھیجیں')}
             </button>
             <p className="note center">{t('Only reviews from completed jobs appear on profiles.', 'صرف مکمل کاموں کے ریویو پروفائل پر نظر آتے ہیں۔')}</p>

@@ -4,6 +4,7 @@ import type { IdentityService, User } from "../identity/service";
 import { withTx } from "../platform/db";
 import { badRequest, conflict, errNotFound } from "../platform/errors";
 import type { Media } from "../platform/media";
+import { allow } from "../platform/ratelimit";
 import { validTrade, type PriceRange, type WorkerCard, type WorkersService } from "../workers/service";
 import {
   acceptOffer,
@@ -14,6 +15,7 @@ import {
   rowCols,
   setStatus,
   statusCancelled,
+  statusConfirmed,
   statusCompleted,
   statusRequested,
   type Row,
@@ -33,6 +35,7 @@ export type Job = {
   photo_url: string | null;
   status: string;
   agreed_price: number | null;
+  start_code: string | null; // only the customer gets it, and only while the job is confirmed
   brief_ur: string | null;
   brief_audio_url: string | null;
   created_at: string;
@@ -74,7 +77,7 @@ export type Hook = (id: number) => Promise<void>;
 export type JobsDeps = {
   db: pg.Pool;
   media: Media;
-  redis: Redis | null; // price-range cache; null = no cache
+  redis: Redis | null; // price-range cache and start-code attempts; null = no cache, no limit
   users: Pick<IdentityService, "users">;
   workers: Pick<WorkersService, "cards">;
   reviewed: ((jobIds: number[]) => Promise<Set<number>>) | null; // reviews module
@@ -107,6 +110,8 @@ function validate(inp: CreateInput): void {
 const errJobClosed = conflict("job_closed", "this job is closed");
 const priceTTLSeconds = 5 * 60;
 const round50 = (v: number) => Math.round(v / 50) * 50;
+// Wrong start codes: 5 tries per job, refilled over 10 minutes (bucket rl:startcode:<jobId>).
+const startCodeLimit = { n: 5, perMs: 10 * 60_000 };
 
 export class JobsService {
   constructor(private readonly d: JobsDeps) {}
@@ -115,8 +120,9 @@ export class JobsService {
     return this.d.media;
   }
 
-  // build assembles Jobs with three batched lookups (users, worker cards, reviewed flags).
-  async build(rows: Row[]): Promise<Job[]> {
+  // build assembles Jobs as viewerId sees them, with three batched lookups (users, worker cards,
+  // reviewed flags). The start code goes to the job's customer only: the worker must hear it from them.
+  async build(rows: Row[], viewerId: number): Promise<Job[]> {
     if (rows.length === 0) return [];
     const users = await this.d.users.users(rows.map((r) => r.customer_id));
     const cards = await this.d.workers.cards(rows.map((r) => r.worker_id));
@@ -134,6 +140,7 @@ export class JobsService {
       photo_url: r.photo_url,
       status: r.status,
       agreed_price: r.agreed_price,
+      start_code: viewerId === r.customer_id && r.status === statusConfirmed ? r.start_code : null,
       brief_ur: r.brief_ur,
       brief_audio_url: r.brief_audio_url,
       created_at: r.created_at.toISOString(),
@@ -142,8 +149,8 @@ export class JobsService {
     }));
   }
 
-  private async buildOne(r: Row): Promise<Job> {
-    return (await this.build([r]))[0];
+  private async buildOne(r: Row, viewerId: number): Promise<Job> {
+    return (await this.build([r], viewerId))[0];
   }
 
   // create books a request to a worker (status requested).
@@ -158,7 +165,7 @@ export class JobsService {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${rowCols}`,
       [customerId, inp.worker_id, inp.trade, inp.description, inp.urgency, inp.photo_url, inp.lat, inp.lng],
     );
-    const job = await this.buildOne(rows[0]);
+    const job = await this.buildOne(rows[0], customerId);
     await this.d.onJobCreated?.(rows[0].id);
     return job;
   }
@@ -175,16 +182,17 @@ export class JobsService {
       `SELECT ${rowCols} FROM jobs WHERE customer_id = $1 OR worker_id = $1 ORDER BY created_at DESC, id DESC LIMIT 100`,
       [userId],
     );
-    return this.build(rows);
+    return this.build(rows, userId);
   }
 
-  // get returns a job and its messages; non-parties get 404 not_found.
-  async get(jobId: number, userId: number): Promise<{ job: Job; messages: Message[] }> {
+  // get returns a job, its messages and the trade's usual price range (for the offers); non-parties
+  // get 404 not_found.
+  async get(jobId: number, userId: number): Promise<{ job: Job; messages: Message[]; price_range: PriceRange | null }> {
     const r = await this.loadRow(jobId);
     if (!isParty(r, userId)) throw errNotFound;
-    const job = await this.buildOne(r);
+    const job = await this.buildOne(r, userId);
     const { rows } = await this.d.db.query<MessageRow>(`SELECT ${msgCols} FROM messages WHERE job_id = $1 ORDER BY id`, [jobId]);
-    return { job, messages: rows.map(toMessage) };
+    return { job, messages: rows.map(toMessage), price_range: await this.priceRange(r.trade) };
   }
 
   // post inserts a message after the party/status checks, in one transaction holding the job lock.
@@ -226,7 +234,7 @@ export class JobsService {
 
   // accept confirms the job at the offered price.
   async accept(jobId: number, messageId: number, userId: number): Promise<Job> {
-    return this.buildOne(await acceptOffer(this.d.db, jobId, messageId, userId));
+    return this.buildOne(await acceptOffer(this.d.db, jobId, messageId, userId), userId);
   }
 
   // reject declines a pending offer.
@@ -235,9 +243,11 @@ export class JobsService {
     return this.messageByID(messageId);
   }
 
-  // setJobStatus moves the job to in_progress, completed or cancelled.
-  async setJobStatus(jobId: number, userId: number, status: string): Promise<Job> {
-    return this.buildOne(await setStatus(this.d.db, jobId, userId, status));
+  // setJobStatus moves the job to in_progress (with the start code), completed or cancelled.
+  async setJobStatus(jobId: number, userId: number, status: string, code: string | null = null): Promise<Job> {
+    const rdb = this.d.redis;
+    const attempt = rdb ? async () => (await allow(rdb, "startcode", String(jobId), startCodeLimit)).ok : undefined;
+    return this.buildOne(await setStatus(this.d.db, jobId, userId, status, { code, attempt }), userId);
   }
 
   // forReview returns who is on a job and its status (used by the reviews module).

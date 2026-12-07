@@ -1,5 +1,5 @@
 // REST client for the contract in docs/2-TRD.md. Every call goes to /api on the same site.
-import type { Job, JobStatus, Message, OnboardAnswer, OnboardField, Problem, Review, Trade, Urgency, User, WorkerCard, WorkerDetail } from '../contract'
+import type { Job, JobStatus, Message, OnboardAnswer, OnboardField, PriceRange, Problem, RatingParts, Review, Trade, Urgency, User, WorkerCard, WorkerDetail } from '../contract'
 import { idToken } from './firebase'
 
 export type Me = { user: User; worker: WorkerCard | null }
@@ -64,13 +64,17 @@ export const api = {
   analyzeProblem: (p: { text?: string; audio?: Blob }) => http<Problem>('POST', '/problems', form(p)),
   createJob: (j: NewJob) => http<Job>('POST', '/jobs', j),
   listJobs: () => http<Job[]>('GET', '/jobs'),
-  getJob: (id: number) => http<{ job: Job; messages: Message[] }>('GET', `/jobs/${id}`),
+  getJob: (id: number) => http<{ job: Job; messages: Message[]; price_range: PriceRange }>('GET', `/jobs/${id}`),
   sendText: (jobId: number, body: string) => http<Message>('POST', `/jobs/${jobId}/messages`, { kind: 'text', body }),
   sendOffer: (jobId: number, offer_price: number) => http<Message>('POST', `/jobs/${jobId}/messages`, { kind: 'offer', offer_price }),
   sendVoice: (jobId: number, audio: Blob) => http<Message>('POST', `/jobs/${jobId}/messages`, form({ audio })),
   acceptOffer: (jobId: number, messageId: number) => http<Job>('POST', `/jobs/${jobId}/offers/${messageId}/accept`),
   rejectOffer: (jobId: number, messageId: number) => http<Message>('POST', `/jobs/${jobId}/offers/${messageId}/reject`),
-  setStatus: (jobId: number, status: Exclude<JobStatus, 'requested' | 'confirmed'>) => http<Job>('POST', `/jobs/${jobId}/status`, { status }),
-  review: (jobId: number, r: { rating: number; body?: string; audio?: Blob }) =>
-    http<Review>('POST', `/jobs/${jobId}/review`, form({ rating: String(r.rating), body: r.body, audio: r.audio })),
+  setStatus: (jobId: number, status: Exclude<JobStatus, 'requested' | 'confirmed' | 'in_progress'>) => http<Job>('POST', `/jobs/${jobId}/status`, { status }),
+  /** The worker starts the job with the 4-digit code the customer tells them. */
+  startJob: (jobId: number, code: string) => http<Job>('POST', `/jobs/${jobId}/status`, { status: 'in_progress', code }),
+  review: (jobId: number, r: RatingParts & { body?: string; audio?: Blob }) =>
+    http<Review>('POST', `/jobs/${jobId}/review`, form({
+      quality: String(r.quality), punctuality: String(r.punctuality), price: String(r.price), body: r.body, audio: r.audio,
+    })),
 }

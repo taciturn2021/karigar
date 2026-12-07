@@ -24,7 +24,7 @@ const message = (m: Partial<Message>): Message => ({
   created_at: "",
   ...m,
 });
-const review = (r: Partial<Review>): Review => ({ job_id: 0, rating: 0, body: null, audio_url: null, tags: [], created_at: "", ...r });
+const review = (r: Partial<Review>): Review => ({ job_id: 0, rating: 0, quality: 0, punctuality: 0, price: 0, body: null, audio_url: null, tags: [], created_at: "", ...r });
 
 // fake implements every dependency and records what the handlers wrote back.
 function fake(o: { msg?: Message; row?: Partial<Row>; review?: Review; reviews?: Review[]; hasPrice?: boolean; priceErr?: Error; speakErr?: Error } = {}) {
@@ -137,12 +137,19 @@ describe("tasks", () => {
     const { d, got } = fake({
       review: review({ job_id: 9, rating: 5, body: "acha kaam", audio_url: "/media/audio/r.wav" }),
       row: { id: 9, worker_id: 4 },
-      reviews: [review({ job_id: 9, rating: 5, body: "acha kaam" }), review({ job_id: 2, rating: 3 })],
+      reviews: [
+        review({ job_id: 9, rating: 5, quality: 5, punctuality: 5, price: 5, body: "acha kaam" }),
+        review({ job_id: 2, rating: 2.7, quality: 3, punctuality: 1, price: 4 }),
+      ],
     });
     await reviewAnalyze(d, 9);
     expect(got.tags).toEqual(["on_time"]);
     expect(got.summary).toBe("Punctual.");
-    expect(got.lines).toEqual(["5/5: acha kaam spoken:/disk/media/audio/r.wav", "3/5: "]);
+    // The summary model gets the overall rating and the three parts of each review.
+    expect(got.lines).toEqual([
+      "5/5 (quality 5, punctuality 5, price 5): acha kaam spoken:/disk/media/audio/r.wav",
+      "2.7/5 (quality 3, punctuality 1, price 4): ",
+    ]);
   });
 
   it("review analyze with stars only", async () => {

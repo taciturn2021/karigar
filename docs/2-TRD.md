@@ -44,9 +44,9 @@ All AI is plain HTTP (`fetch`) from `src/server/ai`. No Python service: we call 
 - **Speech for the worker is prepared ahead, played on demand:** when a job is created or a customer types a message, the queue rewrites the text into short Urdu script (LLM) and generates its audio. Both are stored, so tapping the speaker button plays at once. Nothing auto-plays.
 
 **Caching (Redis)**
-- **Cached:** price range per trade (TTL 5 min); worker rating/jobs-done aggregates (deleted when a review is saved); AI results keyed by a hash of the input, so a retry never pays twice.
+- **Cached:** price range per trade (TTL 5 min); worker rating/jobs-done aggregates, including the three rating averages (deleted when a review is saved); AI results keyed by a hash of the input, so a retry never pays twice.
 - **Never cached:** worker availability and search results. A stale "free" worker breaks the booking guarantee, so those always read Postgres.
-- **Rate limits:** Redis token buckets (`src/server/app.ts`): per IP on everything, per user on sign-in, writes, chat and new jobs, and 20 calls a minute per user on the AI endpoints, to protect the gateway key. A daily cap (`AI_DAILY_CAP`) limits gateway calls across the site.
+- **Rate limits:** Redis token buckets (`src/server/app.ts`): per IP on everything, per user on sign-in, writes, chat and new jobs, and 20 calls a minute per user on the AI endpoints, to protect the gateway key. A daily cap (`AI_DAILY_CAP`) limits gateway calls across the site. Start-code tries: 5 per job, refilled over 10 minutes (`src/server/jobs/service.ts`, key `rl:startcode:<jobId>`).
 
 **Queue and streaming**
 - BullMQ: Redis-backed, retries with backoff, duplicate protection by task id. Four task types: `message:transcribe`, `message:speech`, `job:brief`, `review:analyze` (`src/server/platform/queue.ts`).
@@ -78,7 +78,7 @@ All AI is plain HTTP (`fetch`) from `src/server/ai`. No Python service: we call 
 ## API contract
 
 Base `/api`. JSON unless marked multipart. Auth: `Authorization: Bearer <Firebase ID token>` on every endpoint.
-Errors: `{ "error": "code", "message": "..." }` with 400 / 401 / 403 / 404 / 409.
+Errors: `{ "error": "code", "message": "..." }` with 400 / 401 / 403 / 404 / 409 / 429.
 
 ```ts
 type Trade = 'electrician' | 'plumber' | 'ac_technician' | 'carpenter' | 'mechanic';
@@ -102,8 +102,12 @@ type WorkerCard = {
   rating_avg: number | null; jobs_done: number; trust_summary: string | null; tags: string[];
 };
 type PriceRange = { low: number; high: number; sample: number } | null;
-type Review = { job_id: number; rating: number; body: string | null; audio_url: string | null; tags: string[]; created_at: string };
-type WorkerDetail = WorkerCard & { reviews: Review[]; price_range: PriceRange };
+type RatingParts = { quality: number; punctuality: number; price: number };   // stars 1 to 5, or their averages
+type Review = { job_id: number; rating: number;                 // rating: overall, the average of the three, one decimal
+                quality: number; punctuality: number; price: number;
+                body: string | null; audio_url: string | null; tags: string[]; created_at: string };
+type WorkerDetail = WorkerCard & { rating_parts: RatingParts | null; reviews: Review[]; price_range: PriceRange };
+                                      // rating_avg: mean of the overall ratings; rating_parts: mean of each, null without reviews
 
 type Problem = { trade: Trade | null; trade_confidence: number; urgency: Urgency;
                  description: string; photo_url: string | null; price_range: PriceRange };
@@ -111,6 +115,7 @@ type Problem = { trade: Trade | null; trade_confidence: number; urgency: Urgency
 type Job = { id: number; customer: User; worker: WorkerCard; trade: Trade; description: string;
              urgency: Urgency; photo_url: string | null; status: JobStatus;
              agreed_price: number | null;
+             start_code: string | null;   // 4 digits, made when an offer is accepted; only the customer gets it, only while confirmed
              brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; filled in by the queue
              created_at: string; completed_at: string | null; reviewed: boolean };
 type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | 'voice' | 'offer';
@@ -133,12 +138,12 @@ type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | '
 | POST | `/problems` | multipart: any of `audio`, `photo`, `text` | `Problem` (inline AI) |
 | POST | `/jobs` | `{worker_id, trade, description, urgency, lat, lng, photo_url?}` | `Job` |
 | GET | `/jobs` | — | `Job[]` (mine, newest first) |
-| GET | `/jobs/{id}` | — | `{job: Job, messages: Message[]}` |
+| GET | `/jobs/{id}` | — | `{job: Job, messages: Message[], price_range: PriceRange}` — the trade's usual range, for the fair-price meter on offers |
 | POST | `/jobs/{id}/messages` | JSON `{kind:'text', body}` or `{kind:'offer', offer_price}`; multipart `audio` for voice | `Message` (voice returns at once with `body: null`) |
 | POST | `/jobs/{id}/offers/{message_id}/accept` | — | `Job` (now `confirmed`), or **409 `worker_busy`** |
 | POST | `/jobs/{id}/offers/{message_id}/reject` | — | `Message` |
-| POST | `/jobs/{id}/status` | `{status: 'in_progress' \| 'completed' \| 'cancelled'}` | `Job` |
-| POST | `/jobs/{id}/review` | multipart: `rating`, optional `audio`, optional `body` | `Review` |
+| POST | `/jobs/{id}/status` | `{status: 'in_progress' \| 'completed' \| 'cancelled', code?}` | `Job`. `in_progress` is worker only and needs `code`, the job's start code: wrong or missing → **400 `wrong_code`**; after 5 tries → **429 `too_many_attempts`** until the bucket refills |
+| POST | `/jobs/{id}/review` | multipart: `quality`, `punctuality`, `price` (each 1 to 5, all required), optional `audio`, optional `body` | `Review` |
 
 Also `GET /api/healthz` (no auth): `200` with the Postgres and Redis status, `503` when either is down.
 

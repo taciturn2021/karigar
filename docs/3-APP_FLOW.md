@@ -14,9 +14,10 @@ Worker screens show icon and number first, a few words of Urdu second, and a spe
 | 6 | Describe problem | customer | Mic, text box or camera | Result: trade + urgency + price range, editable |
 | 7 | Worker list | customer | Tap a worker | Distance, rating, jobs done; empty state: "no one free nearby, widen area" |
 | 8 | Worker profile | customer | "Request this worker" | Trust summary, tags, reviews, intro audio |
-| 9 | Job chat | both | Hold mic to send voice note | Every message the worker receives has a play button, whether the customer spoke or typed. Offer card with price + ✓ / ✗; number pad to make an offer; status bar on top |
-| 10 | Complete + review | both | Worker: "job done". Customer: stars + voice | Review only after `completed` |
+| 9 | Job chat | both | Hold mic to send voice note | Every message the worker receives has a play button, whether the customer spoke or typed. Offer card with price + ✓ / ✗ and the fair-price meter (below / within / above the trade's usual range, in words; hidden while the trade has too few completed jobs); number pad to make an offer, with the usual range and a "Use fair price" button; status bar on top |
+| 9a | Start the job | both | Customer: sees a 4-digit start code and tells it to the worker on arrival. Worker: types it on a number pad | The fourth digit sends it. Wrong code: the boxes shake and clear, the reason is shown and read out by screen readers. 5 wrong tries lock the start for a while. The code is not shown once work has started |
+| 10 | Complete + review | both | Worker: "job done". Customer: three star rows (quality of work, punctuality, fair price) + voice | Review only after `completed`; all three rows required. Profiles show the overall rating and the three averages |
 
-**Flow:** 1 → 2 → worker: 3 → 4 → 5 → (job arrives) 9 → 10. Customer: 6 → 7 → 8 → 9 → 10.
+**Flow:** 1 → 2 → worker: 3 → 4 → 5 → (job arrives) 9 → 9a → 10. Customer: 6 → 7 → 8 → 9 → 9a → 10.
 
-**Job states:** `requested` → (offer accepted) `confirmed` → (worker starts) `in_progress` → `completed`. Any state before `completed` can go to `cancelled`.
+**Job states:** `requested` → (offer accepted) `confirmed` → (worker enters the start code) `in_progress` → `completed`. Any state before `completed` can go to `cancelled`.

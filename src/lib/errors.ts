@@ -44,6 +44,8 @@ const MESSAGES: Record<string, [string, string]> = {
   not_found: ['This could not be found.', 'یہ نہیں ملا۔'],
   offer_not_pending: MOVED_ON,
   invalid_status: MOVED_ON,
+  wrong_code: ['Wrong code. Ask the customer for the 4-digit code and type it again.', 'کوڈ غلط ہے۔ گاہک سے 4 ہندسوں کا کوڈ دوبارہ پوچھ کر لکھیں۔'],
+  too_many_attempts: ['Too many wrong codes. Wait a few minutes, then try again.', 'بہت زیادہ غلط کوڈ لکھے گئے۔ چند منٹ رک کر دوبارہ کوشش کریں۔'],
   job_closed: ['This job is closed.', 'یہ کام بند ہو چکا ہے۔'],
   job_not_completed: ['You can review the job once it is complete.', 'کام مکمل ہونے کے بعد ریویو دیا جا سکتا ہے۔'],
   already_reviewed: ['You have already reviewed this job.', 'آپ اس کام کا ریویو دے چکے ہیں۔'],
