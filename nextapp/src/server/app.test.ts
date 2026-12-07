@@ -18,7 +18,7 @@ import * as workerDetail from "@/app/api/workers/[id]/route";
 import * as workersMe from "@/app/api/workers/me/route";
 import * as workersOnline from "@/app/api/workers/me/online/route";
 import * as workersRoot from "@/app/api/workers/route";
-import { queue } from "./app";
+import { queue, taskQueue } from "./app";
 import { db } from "./platform/db";
 import { redis } from "./platform/redis";
 import { matchRoute, newSchema } from "./testutil";
@@ -97,6 +97,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await taskQueue().close();
   await db().end();
   await redis().quit();
   await drop();

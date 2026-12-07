@@ -1,5 +1,8 @@
 // Wiring, the equivalent of the Go cmd/app/main.go: one place that builds the module services and
 // the rate limits. Everything is created on first use, once per process.
+import { gatewayFromEnv, type Gateway } from "./ai/gateway";
+import { classify, extract } from "./ai/inline";
+import { hasPrice, jobBrief, price, reviewTags, speak, transcribe, trustSummary, urduMessage } from "./ai/urdu";
 import { IdentityService } from "./identity/service";
 import { verifierFromConfig } from "./identity/verifier";
 import type { WorkerCardFunc } from "./identity/http";
@@ -8,7 +11,9 @@ import { config } from "./platform/config";
 import { db } from "./platform/db";
 import { Media } from "./platform/media";
 import { clientIP, userKey, writesOnly, type Limiter } from "./platform/ratelimit";
-import { redis } from "./platform/redis";
+import { TaskQueue } from "./platform/queue";
+import { newRedis, redis } from "./platform/redis";
+import type { TaskDeps } from "./tasks/tasks";
 import { JobsService } from "./jobs/service";
 import { ProblemsService, type ClassifyFunc } from "./problems/service";
 import { ReviewsService } from "./reviews/service";
@@ -40,6 +45,8 @@ const g = globalThis as unknown as {
   __problems?: ProblemsService;
   __jobs?: JobsService;
   __reviews?: ReviewsService;
+  __taskQueue?: TaskQueue;
+  __gateway?: Gateway | null;
 };
 
 export function identity(): IdentityService {
@@ -61,14 +68,19 @@ export const workerStats = async (ids: number[]): Promise<Map<number, Stats>> =>
 export const workerReviews = (workerId: number): Promise<Review[]> => reviews().forWorker(workerId);
 export const tradePriceRange = (trade: string): Promise<PriceRange | null> => jobs().priceRange(trade);
 
-// Phase 3 seam: the background task queue (Go's platform/queue client). Each function is called
-// at the same point and with the same id as Go's q.JobBrief, q.Transcribe, q.Speech and
-// q.ReviewAnalyze, and currently does nothing. Phase 3 replaces these with real enqueues.
+// The background task queue, on its own Redis connection. app.test.ts spies on these functions.
+export function taskQueue(): TaskQueue {
+  if (!g.__taskQueue) {
+    const c = config();
+    g.__taskQueue = new TaskQueue(newRedis(c.redisAddr, c.redisPassword));
+  }
+  return g.__taskQueue;
+}
 export const queue = {
-  jobBrief: async (_jobId: number): Promise<void> => {},
-  transcribe: async (_messageId: number): Promise<void> => {},
-  speech: async (_messageId: number): Promise<void> => {},
-  reviewAnalyze: async (_jobId: number): Promise<void> => {},
+  jobBrief: (jobId: number) => taskQueue().jobBrief(jobId),
+  transcribe: (messageId: number) => taskQueue().transcribe(messageId),
+  speech: (messageId: number) => taskQueue().speech(messageId),
+  reviewAnalyze: (jobId: number) => taskQueue().reviewAnalyze(jobId),
 };
 
 // enqueue failures are logged, never shown to the user: the write they follow has already succeeded.
@@ -80,11 +92,23 @@ const enqueue = (what: string, fn: (id: number) => Promise<void>) => async (id: 
   }
 };
 
-// Phase 3 seam: the onboarding AI (ai.Extract). null means no AI: answers come back empty.
-export const onboardExtract: ExtractFunc | null = null;
-// Phase 3 seam: problem classification (ai.Classify). null means no AI: the trade is null and the
-// description is the customer's text.
-export const problemClassify: ClassifyFunc | null = null;
+// gateway is the AI client, or null without AI_GATEWAY_API_KEY: inline AI is off and the UI shows
+// pickers, and the queue consumer does not start.
+export function gateway(): Gateway | null {
+  if (g.__gateway === undefined) g.__gateway = process.env.AI_GATEWAY_API_KEY ? gatewayFromEnv(redis()) : null;
+  return g.__gateway;
+}
+
+// The onboarding AI. null means no AI: answers come back empty.
+export function onboardExtract(): ExtractFunc | null {
+  const ai = gateway();
+  return ai && ((audioPath, field) => extract(ai, audioPath, field));
+}
+// Problem classification. null means no AI: the trade is null and the description is the customer's text.
+export function problemClassify(): ClassifyFunc | null {
+  const ai = gateway();
+  return ai && ((inp) => classify(ai, inp));
+}
 
 export function workers(): WorkersService {
   g.__workers ??= new WorkersService({
@@ -94,7 +118,7 @@ export function workers(): WorkersService {
     stats: workerStats,
     reviews: workerReviews,
     priceRange: tradePriceRange,
-    extract: onboardExtract,
+    extract: onboardExtract(),
   });
   return g.__workers;
 }
@@ -126,13 +150,35 @@ export function reviews(): ReviewsService {
 }
 
 export function problems(): ProblemsService {
-  g.__problems ??= new ProblemsService({ media: media(), classify: problemClassify, priceRange: tradePriceRange });
+  g.__problems ??= new ProblemsService({ media: media(), classify: problemClassify(), priceRange: tradePriceRange });
   return g.__problems;
 }
 
 // workerCard fills the `worker` field of /api/me and the session response: the caller's card, or
 // null for users without a worker profile.
 export const workerCard: WorkerCardFunc = (userId) => workers().card(userId);
+
+// taskDeps are what the queue consumer's handlers use; null without AI.
+export function taskDeps(): TaskDeps | null {
+  const ai = gateway();
+  if (!ai) return null;
+  return {
+    jobs: jobs(),
+    reviews: reviews(),
+    workers: workers(),
+    media: media(),
+    ai: {
+      transcribe: (p) => transcribe(ai, p),
+      hasPrice: (t) => hasPrice(ai, t),
+      price: (t) => price(ai, t),
+      urduMessage: (t) => urduMessage(ai, t),
+      jobBrief: (inp) => jobBrief(ai, inp),
+      speak: (t) => speak(ai, t),
+      reviewTags: (t) => reviewTags(ai, t),
+      trustSummary: (lines) => trustSummary(ai, lines),
+    },
+  };
+}
 
 export const withApi = createApi({
   redis,

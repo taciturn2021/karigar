@@ -8,3 +8,10 @@ if (!c.firebaseProjectId && !c.authDev) {
   process.exit(1);
 }
 if (c.authDev) console.warn("WARNING: AUTH_DEV=1, accepting dev:<uid> tokens");
+
+// RUN_WORKER=1 makes this process the background worker as well (compose runs it as its own
+// service with no published ports); otherwise it only serves the API.
+if (process.env.RUN_WORKER === "1") {
+  const { startWorker } = await import("./tasks/worker");
+  startWorker();
+}

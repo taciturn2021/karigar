@@ -1,8 +1,11 @@
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { limits, onboardExtract } from "../app";
+
+// The app wiring without AI_GATEWAY_API_KEY: no AI.
+vi.stubEnv("AI_GATEWAY_API_KEY", "");
 import { createApi } from "../platform/api";
 import { Media } from "../platform/media";
 import { testRedis, noStats, noReviews, noPriceRange } from "../testutil";
@@ -128,7 +131,7 @@ describe("onboard", () => {
 
   it.each<[string, ExtractFunc | null]>([
     ["error", async () => Promise.reject(new Error("gateway down"))],
-    ["no AI (the app seam)", onboardExtract],
+    ["no AI (the app wiring without a key)", onboardExtract()],
   ])("extract %s still answers, with an empty profile", async (_n, fn) => {
     const { svc } = onboardSvc(fn);
     const res = await (await route(svc))(onboardReq(true, "name"));

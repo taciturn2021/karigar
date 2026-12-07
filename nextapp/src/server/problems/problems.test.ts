@@ -1,8 +1,11 @@
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { limits, problemClassify } from "../app";
+
+// The app wiring without AI_GATEWAY_API_KEY: no AI.
+vi.stubEnv("AI_GATEWAY_API_KEY", "");
 import { createApi } from "../platform/api";
 import { Media } from "../platform/media";
 import { testRedis, noPriceRange } from "../testutil";
@@ -20,7 +23,7 @@ function req(text: string, f: Files = {}, role = "customer", uid = 1) {
 }
 
 // do runs the request through withApi like the route does. Missing deps default to the app's
-// seams (no AI, no price range).
+// wiring without AI and to no price range.
 async function run(d: Partial<ProblemsDeps>, r: Request) {
   const rdb = await testRedis();
   const withApi = createApi({
@@ -33,7 +36,7 @@ async function run(d: Partial<ProblemsDeps>, r: Request) {
     userLimits: [limits.writes],
   });
   const media = d.media ?? new Media(mkdtempSync(path.join(tmpdir(), "problems-")));
-  const svc = new ProblemsService({ media, classify: problemClassify, priceRange: noPriceRange, ...d });
+  const svc = new ProblemsService({ media, classify: problemClassify(), priceRange: noPriceRange, ...d });
   const res = await withApi(describeHandler(svc), { auth: true, limits: [limits.ai] })(r);
   const text = await res.text();
   return { status: res.status, text, body: JSON.parse(text) };
@@ -120,7 +123,7 @@ describe("POST /api/problems", () => {
     expect(res.body).toEqual({ trade: null, trade_confidence: 0, urgency: "now", description: "fan broken", photo_url: null, price_range: null });
   };
 
-  it("classify absent (the app seam)", async () => {
+  it("classify absent (the app wiring without a key)", async () => {
     checkFallback(await run({ classify: null }, req("fan broken")));
     checkFallback(await run({}, req("fan broken")));
   });
