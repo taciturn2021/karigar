@@ -1,6 +1,6 @@
 # Roshan Rozgar (روشن روزگار)
 
-A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Built for the CUI Tech Fest AI Web Forge hackathon.
+A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade; a job can run for several days at a daily rate, and a worker can be booked with their own team as one unit), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Built for the CUI Tech Fest AI Web Forge hackathon.
 
 ## Stack
 
@@ -114,7 +114,7 @@ Icons are Lucide (ISC). Fonts are Inter and Noto Nastaliq Urdu from Google Fonts
 
 ## Seeded data
 
-- **Seed data** (`db/seed.sql`): 40 workers, 8 customers, 95 past jobs and 90 reviews, all fictional. Review tags and trust summaries of seeded workers are written by the seed, not by the AI. Seeded accounts cannot sign in.
+- **Seed data** (`db/seed.sql`): 40 workers, 8 customers, 95 past jobs and 90 reviews, all fictional. 8 of the workers work as a team of 2 to 6, and 4 past carpentry jobs ran over 2 to 5 days at a daily rate. Review tags and trust summaries of seeded workers are written by the seed, not by the AI. Seeded accounts cannot sign in.
 - **Demo location**: the location screens offer "Use G-10, Islamabad", where the seeded workers are.
 - **Spoken prompts** (`public/audio/`): made once with the text-to-speech model, not recorded by a person.
 

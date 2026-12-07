@@ -21,7 +21,8 @@ CREATE TABLE worker_profiles (
   photo_url       TEXT,
   intro_audio_url TEXT,
   is_online       BOOLEAN NOT NULL DEFAULT false,
-  trust_summary   TEXT
+  trust_summary   TEXT,
+  team_size       INT NOT NULL DEFAULT 1 CHECK (team_size BETWEEN 1 AND 20)  -- the worker plus helpers; 1 = works alone
 );
 CREATE INDEX ON worker_profiles (trade) WHERE is_online;
 
@@ -37,7 +38,8 @@ CREATE TABLE jobs (
   lng          DOUBLE PRECISION NOT NULL,
   status       TEXT NOT NULL DEFAULT 'requested'
                CHECK (status IN ('requested','confirmed','in_progress','completed','cancelled')),
-  agreed_price INT,
+  days         INT NOT NULL DEFAULT 1 CHECK (days BETWEEN 1 AND 30),  -- working days, fixed when the request is made
+  agreed_price INT,              -- per day when days > 1; the job's total is agreed_price * days
   start_code   TEXT CHECK (start_code ~ '^[0-9]{4}$'),  -- 4 digits, set when an offer is accepted; the worker needs it to start
   brief_ur        TEXT,          -- short Urdu summary for the worker, filled by the queue
   brief_audio_url TEXT,          -- its audio, played when the worker taps the speaker

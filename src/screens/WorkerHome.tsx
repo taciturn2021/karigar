@@ -37,7 +37,7 @@ export function WorkerHome() {
 
   if (!me?.worker) return null
   const online = me.worker.is_online
-  const earned = list.filter((j) => j.status === 'completed' && (j.completed_at ?? '') >= weekAgo).reduce((n, j) => n + (j.agreed_price ?? 0), 0)
+  const earned = list.filter((j) => j.status === 'completed' && (j.completed_at ?? '') >= weekAgo).reduce((n, j) => n + (j.total_price ?? 0), 0)
 
   async function toggle() {
     setSaving(true); setError(false)

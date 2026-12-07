@@ -3,7 +3,7 @@ import type { Job, JobStatus, PriceRange, RatingParts, Review, Trade } from '../
 import { play, playPrompt, toast } from '../lib/audio'
 import { verdict } from '../lib/fairprice'
 import { useT } from '../lib/i18n'
-import { km, rupees, TRADE_KEYS, TRADES, URGENCY } from '../lib/trades'
+import { km, perDay, rupees, TRADE_KEYS, TRADES, URGENCY } from '../lib/trades'
 import { Icon, type IconName } from './Icon'
 
 const WAVE = [9, 16, 12, 24, 18, 30, 14, 22, 28, 18, 10, 24, 32, 20, 13, 26, 18, 10, 15, 22, 12, 8]
@@ -113,6 +113,59 @@ export function Timeline({ status }: { status: JobStatus; ur?: boolean }) {
   )
 }
 
+/** "Team of 4" when the worker brings helpers; nothing for someone who works alone. */
+export function TeamBadge({ size }: { size: number }) {
+  const t = useT()
+  if (size <= 1) return null
+  return <Badge><Icon name="Users" />{t(`Team of ${size}`, `${size} افراد کی ٹیم`)}</Badge>
+}
+
+/**
+ * An agreed or offered price. One-day jobs show the amount; longer jobs show it as the daily
+ * rate with the days and the total underneath.
+ */
+export function DayPrice({ price, days }: { price: number; days: number }) {
+  const t = useT()
+  return (
+    <>
+      <p className="price">{rupees(price)}</p>
+      {days > 1 && <p className="price-days">{perDay(t, price, days)}</p>}
+    </>
+  )
+}
+
+/**
+ * A whole number chosen with large minus and plus buttons, for people who find typing hard.
+ * The buttons stay focusable at the limits (aria-disabled), and the value is announced when it changes.
+ */
+export function Stepper({ id, label, value, min, max, unit, onChange }: {
+  id: string; label: string; value: number; min: number; max: number; unit: (n: number) => string; onChange: (n: number) => void
+}) {
+  const t = useT()
+  const set = (n: number) => { if (n >= min && n <= max) onChange(n) }
+  return (
+    <div className="stepper-field">
+      <span className="field" id={`${id}-label`}>{label}</span>
+      <div className="stepper" role="group" aria-labelledby={`${id}-label`}>
+        <button type="button" className="stepper-button" aria-label={t('One less', 'ایک کم')} aria-disabled={value <= min} onClick={() => set(value - 1)}><Icon name="Minus" /></button>
+        <output className="stepper-value" id={id} aria-live="polite" aria-atomic="true">
+          <strong className="digits">{value}</strong> <span>{unit(value)}</span>
+        </output>
+        <button type="button" className="stepper-button" aria-label={t('One more', 'ایک زیادہ')} aria-disabled={value >= max} onClick={() => set(value + 1)}><Icon name="Plus" /></button>
+      </div>
+    </div>
+  )
+}
+
+/** The worker's team size, counting themselves: 1 (works alone) to 20. */
+export function TeamStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const t = useT()
+  return (
+    <Stepper id="team-size" label={t('How many people work with you, counting you?', 'آپ سمیت کتنے لوگ مل کر کام کرتے ہیں؟')} value={value} min={1} max={20}
+      unit={(n) => (n === 1 ? t('person (just you)', 'فرد (صرف آپ)') : t('people', 'افراد'))} onChange={onChange} />
+  )
+}
+
 /** Job summary card. Customers read the description; workers get the Urdu brief with its audio. */
 export function JobCard({ job, worker = false }: { job: Job; worker?: boolean }) {
   const t = useT()
@@ -128,6 +181,12 @@ export function JobCard({ job, worker = false }: { job: Job; worker?: boolean })
         </div>
         <Badge tone={job.urgency === 'flexible' ? undefined : 'warning'}>{t(URGENCY[job.urgency].en, URGENCY[job.urgency].ur)}</Badge>
       </div>
+      {(job.days > 1 || (!worker && job.worker.team_size > 1)) && (
+        <div className="tags">
+          {job.days > 1 && <Badge tone="warning"><Icon name="Calendar" />{t(`${job.days}-day job`, `${job.days} دن کا کام`)}</Badge>}
+          {!worker && <TeamBadge size={job.worker.team_size} />}
+        </div>
+      )}
       {worker ? (
         <>
           <AudioMessage url={job.brief_audio_url} ur />
@@ -184,14 +243,22 @@ export function StatTiles({ tiles }: { tiles: Tile[] }) {
  * in words with an icon, plus a small scale with a marker (decoration only; the words carry the meaning).
  * Nothing without a range. With no price yet, only the usual range is shown.
  */
-export function FairPriceMeter({ price, range, trade, live }: { price: number; range: PriceRange; trade: Trade; live?: boolean }) {
+export function FairPriceMeter({ price, range, trade, live, days = 1, team = 1 }: { price: number; range: PriceRange; trade: Trade; live?: boolean; days?: number; team?: number }) {
   const t = useT()
   if (!range) return null
   const tr = TRADES[trade]
   const name = trade === 'ac_technician' ? 'AC technician' : tr.en.toLowerCase()
-  const usual = t(`Usual for ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}: ${rupees(range.low)} to ${range.high.toLocaleString('en-PK')}`,
-    `${tr.ur} کی عام قیمت: ${range.low.toLocaleString('en-PK')} سے ${range.high.toLocaleString('en-PK')} روپے`)
-  if (!price) return <div className="fair-meter"><p className="fair-verdict"><strong>{t('Fair price', 'مناسب قیمت')}</strong></p><p className="caption muted">{usual}</p></div>
+  // The range comes from agreed prices, which are daily rates on multi-day jobs, so it is a price for one day.
+  const daily = days > 1
+  const usualText = t(`Usual for ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}: ${rupees(range.low)} to ${range.high.toLocaleString('en-PK')}${daily ? ' per day' : ''}`,
+    `${tr.ur} کی ${daily ? 'ایک دن کی ' : ''}عام قیمت: ${range.low.toLocaleString('en-PK')} سے ${range.high.toLocaleString('en-PK')} روپے`)
+  const usual = (
+    <>
+      <p className="caption muted">{usualText}</p>
+      {team > 1 && <p className="caption muted">{t('The usual price is for one worker. This price is for the whole team.', 'عام قیمت ایک کاریگر کی ہے۔ یہ قیمت پوری ٹیم کی ہے۔')}</p>}
+    </>
+  )
+  if (!price) return <div className="fair-meter"><p className="fair-verdict"><strong>{t('Fair price', 'مناسب قیمت')}</strong></p>{usual}</div>
   const v = verdict(price, range)
   const words = { below: t('Below the usual range', 'عام قیمت سے کم'), within: t('Within the usual range', 'عام قیمت کے اندر'), above: t('Above the usual range', 'عام قیمت سے زیادہ') }[v]
   // The scale runs from one range-width below the usual range to one above it; the marker stops at the ends.
@@ -208,7 +275,7 @@ export function FairPriceMeter({ price, range, trade, live }: { price: number; r
         <span className="fair-band" style={{ left: `${at(range.low)}%`, width: `${at(range.high) - at(range.low)}%` }} />
         <span className="fair-marker" style={{ left: `calc((100% - 4px) * ${at(price) / 100})` }} />
       </div>
-      <p className="caption muted">{usual}</p>
+      {usual}
     </div>
   )
 }

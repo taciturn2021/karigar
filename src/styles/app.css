@@ -634,3 +634,22 @@ html[dir=rtl] .role-words{text-align:right}
 .code-boxes.shake{animation:shake .4s}
 @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
 @media(max-width:359px){.code-boxes{gap:6px}.code-box{width:52px;height:60px}.start-code-digits{font-size:40px}}
+
+/* ---------- Stepper: days of work and team size, picked with big minus and plus buttons ---------- */
+.stepper-field{display:flex;flex-direction:column;gap:8px}
+.stepper{display:flex;align-items:stretch;gap:10px}
+.stepper-button{flex:0 0 64px;min-height:64px;border:1px solid var(--input);border-radius:12px;background:var(--card);color:var(--foreground);display:grid;place-items:center;cursor:pointer}
+.stepper-button .icon{width:28px;height:28px}
+.stepper-button[aria-disabled=true]{opacity:.4;cursor:not-allowed}
+.stepper-button:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+.stepper-value{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:0 8px;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--background);text-align:center}
+.stepper-value strong{font-size:32px;line-height:1.3}
+@media(max-width:359px){.stepper-button{flex-basis:56px;min-height:56px}}
+
+/* ---------- Multi-day prices and teams ---------- */
+.price-days{margin:0;color:var(--money);font-weight:600}
+.price-cell{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
+.price-cell small{font-size:13px}
+.profile-header .tags{justify-content:center}
+.team-filter{align-self:flex-start}
+.team-filter.selected{background:var(--ink);color:#fff;border-color:var(--ink)}

@@ -120,7 +120,7 @@ describe("app", () => {
     const workerId: number = obj.user.id;
     expect(obj.worker).toBeNull();
     must(
-      await call("PUT", "/api/workers/me", wTok, { name: "Akram", trade: "plumber", skills: ["leaks", "geyser"], years_exp: 12, area: "G-10", lat: 33.6844, lng: 73.0145 }),
+      await call("PUT", "/api/workers/me", wTok, { name: "Akram", trade: "plumber", skills: ["leaks", "geyser"], years_exp: 12, area: "G-10", lat: 33.6844, lng: 73.0145, team_size: 3 }),
       200,
       "save profile",
     );
@@ -132,6 +132,10 @@ describe("app", () => {
     expect(list.map((c: { id: number }) => c.id)).toEqual([workerId]);
     expect(list[0].distance_km).toBeGreaterThan(4); // G-10 to F-8 is about 4.8 km
     expect(list[0].distance_km).toBeLessThan(6);
+    // Akram works with two helpers, so he is also in the teams-only list.
+    expect(list[0].team_size).toBe(3);
+    list = must(await call("GET", "/api/workers?trade=plumber&lat=33.6938&lng=73.0652&team=1", cTok), 200, "search teams");
+    expect(list.map((c: { id: number }) => c.id)).toEqual([workerId]);
 
     // A customer cannot use worker endpoints, and nobody gets in without a token.
     must(await call("PUT", "/api/workers/me/online", cTok, { is_online: true }), 403, "customer on worker route");
@@ -141,16 +145,19 @@ describe("app", () => {
     obj = must(await call("POST", "/api/problems", cTok, form({ text: "nalka tapak raha hai" })), 200, "describe problem");
     expect(obj).toMatchObject({ trade: null, urgency: "now", description: "nalka tapak raha hai" });
 
-    // --- Customer requests the job; its brief is queued.
+    // --- Customer requests a 3-day job for the team; its brief is queued.
     const newJob = { worker_id: workerId, trade: "plumber", description: "Kitchen tap leaking", urgency: "now", lat: 33.6938, lng: 73.0652 };
-    obj = must(await call("POST", "/api/jobs", cTok, newJob), 201, "create job");
+    obj = must(await call("POST", "/api/jobs", cTok, { ...newJob, days: 3 }), 201, "create job");
     const jobId: number = obj.id;
     expect(obj).toHaveProperty("brief_ur", null);
+    expect(obj).toMatchObject({ days: 3, agreed_price: null, total_price: null, worker: { team_size: 3 } });
     expect(queued.jobBrief).toHaveBeenCalledWith(jobId);
 
     // --- A second customer also requests the worker while they are still free.
     must(await call("POST", "/api/auth/session", c2Tok, { role: "customer" }), 200, "customer 2 session");
-    const job2: number = must(await call("POST", "/api/jobs", c2Tok, { ...newJob, description: "Geyser not heating" }), 201, "create job 2").id;
+    obj = must(await call("POST", "/api/jobs", c2Tok, { ...newJob, description: "Geyser not heating" }), 201, "create job 2");
+    expect(obj.days).toBe(1); // no days given: one day
+    const job2: number = obj.id;
 
     // --- Customer types a message; Urdu text + speech for the worker is queued.
     obj = must(await call("POST", `/api/jobs/${jobId}/messages`, cTok, { kind: "text", body: "Kab tak pohanch jayen ge?" }), 201, "customer text");
@@ -164,11 +171,11 @@ describe("app", () => {
     expect(obj.audio_url).toMatch(/^\/media\/audio\//);
     expect(queued.transcribe).toHaveBeenCalledWith(obj.id);
 
-    // --- Worker makes offers on both jobs; the first customer accepts: booked.
+    // --- Worker makes offers on both jobs (a daily rate on the 3-day job); the first customer accepts: booked.
     const offerId: number = must(await call("POST", `/api/jobs/${jobId}/messages`, wTok, { kind: "offer", offer_price: 1500 }), 201, "offer").id;
     const offer2: number = must(await call("POST", `/api/jobs/${job2}/messages`, wTok, { kind: "offer", offer_price: 1800 }), 201, "offer 2").id;
     obj = must(await call("POST", `/api/jobs/${jobId}/offers/${offerId}/accept`, cTok), 200, "accept");
-    expect(obj).toMatchObject({ status: "confirmed", agreed_price: 1500 });
+    expect(obj).toMatchObject({ status: "confirmed", days: 3, agreed_price: 1500, total_price: 4500 });
     // The customer has the start code; the worker never sees it.
     const startCode: string = must(await call("GET", `/api/jobs/${jobId}`, cTok), 200, "customer job").job.start_code;
     expect(startCode).toMatch(/^\d{4}$/);
@@ -192,7 +199,8 @@ describe("app", () => {
     must(await call("POST", `/api/jobs/${jobId}/status`, cTok, { status: "in_progress", code: startCode }), 403, "customer starts");
     expect(must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: "in_progress", code: wrong }), 400, "wrong code").error).toBe("wrong_code");
     must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: "in_progress", code: startCode }), 200, "start with the code");
-    must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: "completed" }), 200, "complete");
+    obj = must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: "completed" }), 200, "complete");
+    expect(obj).toMatchObject({ status: "completed", days: 3, agreed_price: 1500, total_price: 4500 });
     must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ quality: "5" })), 400, "review without all three ratings");
     obj = must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ quality: "5", punctuality: "5", price: "4", body: "Came in 20 minutes, fixed it properly" })), 201, "review");
     expect(obj).toMatchObject({ rating: 4.7, quality: 5, punctuality: 5, price: 4 });
@@ -201,7 +209,7 @@ describe("app", () => {
 
     // --- The next customer sees the trust information.
     obj = must(await call("GET", `/api/workers/${workerId}`, c2Tok), 200, "worker detail");
-    expect(obj).toMatchObject({ rating_avg: 4.7, rating_parts: { quality: 5, punctuality: 5, price: 4 }, jobs_done: 1 });
+    expect(obj).toMatchObject({ rating_avg: 4.7, rating_parts: { quality: 5, punctuality: 5, price: 4 }, jobs_done: 1, team_size: 3 });
     expect(obj.reviews).toHaveLength(1);
     obj = must(await call("GET", `/api/jobs/${jobId}`, cTok), 200, "job detail");
     expect(obj.job.reviewed).toBe(true);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, type IconName } from '../components/Icon'
 import { Task } from '../components/Task'
-import { Alert, AudioMessage, TradeGrid } from '../components/ui'
+import { Alert, AudioMessage, TeamStepper, TradeGrid } from '../components/ui'
 import type { OnboardAnswer, OnboardField, Trade } from '../contract'
 import { api } from '../lib/api'
 import { playPrompt, toast, useRecorder } from '../lib/audio'
@@ -193,6 +193,7 @@ export function WorkerConfirm() {
   const draft = onboardDraft.get()
   const p = draft.profile
   const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
+  const [team, setTeam] = useState<number | null>(null) // null: not touched, the stored size stays
   useEffect(() => { if (!p.trade) navigate('/worker/onboard', true) }, [p.trade])
   if (!me || !p.trade) return null
   const trade = p.trade
@@ -209,7 +210,7 @@ export function WorkerConfirm() {
     try {
       const worker = await api.saveWorker({
         name, trade, skills: p.skills ?? [], years_exp: years, area,
-        lat: draft.lat, lng: draft.lng, intro_audio_url: intro,
+        lat: draft.lat, lng: draft.lng, intro_audio_url: intro, team_size: team,
       })
       setMe({ ...me!, worker })
       onboardDraft.clear()
@@ -239,6 +240,7 @@ export function WorkerConfirm() {
         {years !== null && <div className="icon-detail"><Icon name="Calendar" /><span className="digits">{years}</span><span>{t('years', 'سال')}</span></div>}
         {intro && <AudioMessage url={intro} ur />}
       </section>
+      <TeamStepper value={team ?? had?.team_size ?? 1} onChange={setTeam} />
       <div className="row">
         <button className="button grow" type="button" onClick={save} disabled={state === 'saving'}>
           <Icon name={state === 'saving' ? 'LoaderCircle' : 'Check'} />{t('Yes, save', 'ٹھیک ہے')}

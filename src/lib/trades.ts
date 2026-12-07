@@ -28,6 +28,9 @@ export const TAGS: Record<string, string> = { on_time: 'On time', fair_price: 'F
 export const TAGS_UR: Record<string, string> = { on_time: 'وقت پر', fair_price: 'مناسب قیمت', clean_work: 'صاف کام', polite: 'خوش اخلاق' }
 
 export const rupees = (n: number) => 'Rs ' + n.toLocaleString('en-PK')
+/** A multi-day price in words: the daily rate, the days and the total. */
+export const perDay = (t: (en: string, ur: string) => string, price: number, days: number) =>
+  t(`${rupees(price)} per day × ${days} days = ${rupees(price * days)}`, `${rupees(price)} روزانہ × ${days} دن = ${rupees(price * days)}`)
 export const initials = (name: string) => name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
 export const km = (d: number | null) => (d === null ? null : `${d.toFixed(1)} km`)
 export const isActive = (s: JobStatus) => s === 'requested' || s === 'confirmed' || s === 'in_progress'

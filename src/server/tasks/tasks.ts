@@ -124,7 +124,7 @@ export async function messageSpeech(d: TaskDeps, messageId: number): Promise<voi
 // jobBrief: a new job -> short Urdu alert + its audio for the worker.
 export async function jobBrief(d: TaskDeps, jobId: number): Promise<void> {
   const row = await d.jobs.jobRow(jobId);
-  const inp: BriefInput = { trade: row.trade, urgency: row.urgency, distanceKm: null, description: row.description };
+  const inp: BriefInput = { trade: row.trade, urgency: row.urgency, distanceKm: null, days: row.days, description: row.description };
   try {
     const card = await d.workers.card(row.worker_id, { lat: row.lat, lng: row.lng });
     if (card) inp.distanceKm = card.distance_km;

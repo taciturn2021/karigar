@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { Task } from '../components/Task'
-import { Alert, AudioMessage, Badge, RatingBars, ReviewItem, Skeletons, StatePanel, StatTiles, TradeGrid } from '../components/ui'
+import { Alert, AudioMessage, Badge, RatingBars, ReviewItem, Skeletons, StatePanel, StatTiles, TeamBadge, TeamStepper, TradeGrid } from '../components/ui'
 import type { Trade } from '../contract'
 import { api, isWorkerBusy } from '../lib/api'
 import { play, toast } from '../lib/audio'
@@ -37,7 +37,7 @@ export function WorkerProfile({ id }: { id: number }) {
     if (draft.lat === null || draft.lng === null) return
     setState('sending')
     try {
-      const job = await api.createJob({ worker_id: w.id, trade: w.trade, description: draft.description || t(`${tr.en} needed`, `${tr.ur} کا کام چاہیے`), urgency: draft.urgency, lat: draft.lat, lng: draft.lng })
+      const job = await api.createJob({ worker_id: w.id, trade: w.trade, description: draft.description || t(`${tr.en} needed`, `${tr.ur} کا کام چاہیے`), urgency: draft.urgency, lat: draft.lat, lng: draft.lng, days: draft.days })
       navigate(`/app/jobs/${job.id}`)
     } catch (e) {
       setState(isWorkerBusy(e) ? 'busy' : 'error')
@@ -48,7 +48,10 @@ export function WorkerProfile({ id }: { id: number }) {
     <Task screen="14-worker-profile">
       <div className="profile-header">
         <span className="avatar large">{initials(w.name)}</span>
-        {w.available && w.is_online ? <Badge tone="success">{t('Available now', 'ابھی دستیاب')}</Badge> : <Badge>{t('Not available', 'دستیاب نہیں')}</Badge>}
+        <div className="tags">
+          {w.available && w.is_online ? <Badge tone="success">{t('Available now', 'ابھی دستیاب')}</Badge> : <Badge>{t('Not available', 'دستیاب نہیں')}</Badge>}
+          <TeamBadge size={w.team_size} />
+        </div>
         <h1>{w.name}</h1>
         <p className="muted">{[t(tr.en, `${tr.ur} کا کام`), w.area].filter(Boolean).join(' · ')}</p>
         <p className="caption muted">{[
@@ -125,6 +128,7 @@ export function OwnProfile() {
           <h2 lang="en" dir="ltr">{w.name}</h2>
           <p className="icon-detail"><Icon name={tr.icon} /><span>{t(tr.en, `${tr.ur} کا کام`)}</span></p>
           {w.area && <p className="icon-detail"><Icon name="MapPin" /><span className="digits">{w.area}</span></p>}
+          <TeamBadge size={w.team_size} />
         </div>
         {w.intro_audio_url && <AudioMessage url={w.intro_audio_url} ur />}
       </div>
@@ -163,6 +167,7 @@ export function EditProfile() {
   const [trade, setTrade] = useState<Trade | null>(had?.trade ?? null)
   const [area, setArea] = useState(had?.area ?? '')
   const [years, setYears] = useState(had?.years_exp != null ? String(had.years_exp) : '')
+  const [team, setTeam] = useState<number | null>(null) // null: not touched, the stored size stays
   const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
   const [why, setWhy] = useState<unknown>(null)
   if (!me || !had) return null
@@ -177,7 +182,7 @@ export function EditProfile() {
       // Location, skills and the spoken introduction are not edited here: the API keeps the stored ones.
       const worker = await api.saveWorker({
         name: name.trim(), trade, skills: [], years_exp: years === '' ? null : Number(years), area: area.trim() || null,
-        lat: null, lng: null, intro_audio_url: null,
+        lat: null, lng: null, intro_audio_url: null, team_size: team,
       })
       setMe({ ...me!, worker })
       toast(t('Profile updated', 'پروفائل بدل گیا'))
@@ -209,6 +214,7 @@ export function EditProfile() {
             aria-describedby={yearsOk ? undefined : 'pf-years-error'} onChange={(e) => setYears(e.target.value.replace(/\D/g, ''))} />
           {!yearsOk && <span className="field-error" id="pf-years-error">{t('Write a number from 0 to 70.', '0 سے 70 تک کوئی نمبر لکھیں۔')}</span>}
         </label>
+        <TeamStepper value={team ?? had.team_size} onChange={setTeam} />
         <section className="card card-soft">
           <p className="row"><Icon name="LockKeyhole" /><strong>{t('Cannot be changed', 'یہ نہیں بدل سکتے')}</strong></p>
           {me.user.phone && <p className="icon-detail"><Icon name="User" /><span>{t('Phone', 'فون')}</span><span className="digits" dir="ltr">{me.user.phone}</span></p>}

@@ -27,7 +27,8 @@ CREATE TABLE worker_profiles (
   photo_url       TEXT,
   intro_audio_url TEXT,
   is_online       BOOLEAN NOT NULL DEFAULT false,
-  trust_summary   TEXT
+  trust_summary   TEXT,
+  team_size       INT NOT NULL DEFAULT 1 CHECK (team_size BETWEEN 1 AND 20)  -- the worker plus helpers; 1 = works alone
 );
 CREATE INDEX ON worker_profiles (trade) WHERE is_online;
 
@@ -43,7 +44,8 @@ CREATE TABLE jobs (
   lng          DOUBLE PRECISION NOT NULL,
   status       TEXT NOT NULL DEFAULT 'requested'
                CHECK (status IN ('requested','confirmed','in_progress','completed','cancelled')),
-  agreed_price INT,
+  days         INT NOT NULL DEFAULT 1 CHECK (days BETWEEN 1 AND 30),  -- working days, fixed when the request is made
+  agreed_price INT,              -- per day when days > 1; the job's total is agreed_price * days
   start_code   TEXT CHECK (start_code ~ '^[0-9]{4}$'),  -- 4 digits, set when an offer is accepted; the worker needs it to start
   brief_ur        TEXT,          -- short Urdu summary for the worker, filled by the queue
   brief_audio_url TEXT,          -- its audio, played when the worker taps the speaker
@@ -93,4 +95,5 @@ CREATE VIEW available_workers AS
 **Ownership rules (enforced in each `Service`)**
 - A user edits only their own profile; only the two parties of a job can read it or post to it.
 - Only the *other* party can accept an offer. Accepting sets `start_code`. Only the worker moves `confirmed → in_progress → completed`, and `in_progress` needs the start code, which only the customer is ever sent.
+- `jobs.days` is set when the job is created and never updated. On a multi-day job `agreed_price` is the daily rate; the API adds `total_price = agreed_price × days`. A worker with a team (`team_size > 1`) still holds at most one active job, for the whole job.
 - Only the job's customer can review, and only when status is `completed`. The overall rating of a review is the average of its three ratings; it is computed, not stored.

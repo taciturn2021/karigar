@@ -1,7 +1,7 @@
 // Gateway client and Urdu helpers against a fake gateway.
 import { describe, expect, it } from "vitest";
 import { audioFile, chatReply, newTest } from "./fakegateway";
-import { hasPrice, isUrdu, parsePrice, reviewTags, speak, transcribe, urduMessage } from "./urdu";
+import { hasPrice, isUrdu, jobBrief, parsePrice, reviewTags, speak, transcribe, urduMessage } from "./urdu";
 
 describe("ai", () => {
   it("transcribe sends the Urdu locale and falls back on webm", async () => {
@@ -32,6 +32,15 @@ describe("ai", () => {
     );
     expect(await urduMessage(g, "bhai AC theek karna hai")).toBe("اے سی ٹھیک کرنا ہے۔");
     expect(JSON.stringify(calls[0].reasoning), "thinking must be off").toBe(`{"enabled":false}`);
+  });
+
+  it("jobBrief sends days only for a job of more than one day", async () => {
+    const { g, calls } = await newTest(() => [200, chatReply("نیا کام")]);
+    const base = { trade: "carpenter", urgency: "today", distanceKm: null, description: "wardrobe" };
+    await jobBrief(g, { ...base, days: 1 });
+    await jobBrief(g, { ...base, days: 3 });
+    const sent = calls.map((c) => c.messages.at(-1).content);
+    expect(sent).toEqual([`{"trade":"carpenter","urgency":"today","description":"wardrobe"}`, `{"trade":"carpenter","urgency":"today","days":3,"description":"wardrobe"}`]);
   });
 
   it("urduMessage keeps sector codes", () => {

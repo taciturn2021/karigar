@@ -59,6 +59,12 @@ test('customer books, worker starts with the code and does the job, customer rev
   }
   if (await picker.isVisible()) await c.locator('button.trade-tile', { hasText: 'Plumber' }).click()
   await expect(check).toBeVisible()
+  // The work needs two days: one press on the plus button of the days stepper.
+  const days = c.getByRole('group', { name: 'How many days of work?' })
+  await expect(days.locator('output')).toHaveText('1 day')
+  await days.getByRole('button', { name: 'One more' }).click()
+  await expect(days.locator('output')).toHaveText('2 days')
+  expect(await overflow(c), 'request check with the days stepper overflows at 375 px').toBe(0)
   await c.getByRole('link', { name: 'Find available workers' }).click()
 
   // The location: the map starts at G-10; without map tiles the page offers G-10 as a button.
@@ -84,12 +90,16 @@ test('customer books, worker starts with the code and does the job, customer rev
   // The job reaches the worker's home page (it refreshes every 5 s); the worker offers Rs 1,500.
   await w.locator(`a[href="/app/jobs/${id}"]`).click({ timeout: 20_000 })
   await expect(w).toHaveURL(new RegExp(`/app/jobs/${id}$`))
+  // Before offering, the worker sees it is a two-day job.
+  await expect(w.locator('.card .badge', { hasText: '2 دن کا کام' })).toBeVisible()
   await w.locator(`a[href="/app/jobs/${id}/offer"]`).click()
   // The offer screen shows the usual plumber price (from the seeded jobs) and judges the typed price live.
-  await expect(w.locator('.fair-meter')).toContainText('پلمبر کی عام قیمت')
+
   await expect(w.getByRole('button', { name: /مناسب قیمت لگائیں/ })).toBeVisible()
   for (const key of ['1', '5', '00']) await w.locator('.keypad').getByRole('button', { name: key, exact: true }).click()
   await expect(w.locator('.price')).toHaveText('Rs 1,500')
+  await expect(w.locator('.price-days')).toHaveText('Rs 1,500 روزانہ × 2 دن = Rs 3,000')
+  await expect(w.locator('.fair-meter')).toContainText('پلمبر کی ایک دن کی عام قیمت')
   await expect(w.locator('.fair-verdict')).toContainText(/عام قیمت (سے کم|کے اندر|سے زیادہ)/)
   await w.getByRole('button', { name: 'پیشکش بھیجیں' }).click()
   await expect(w).toHaveURL(new RegExp(`/app/jobs/${id}$`))
@@ -98,10 +108,12 @@ test('customer books, worker starts with the code and does the job, customer rev
   const accept = c.getByRole('button', { name: 'Accept price' })
   await expect(accept).toBeVisible({ timeout: 20_000 })
   await expect(c.locator('.offer .fair-verdict')).toContainText(/Fair price: (Below|Within|Above) the usual range/)
-  await expect(c.locator('.offer .fair-meter')).toContainText(/Usual for a plumber: Rs [\d,]+ to [\d,]+/)
+  await expect(c.locator('.offer .fair-meter')).toContainText(/Usual for a plumber: Rs [\d,]+ to [\d,]+ per day/)
+  await expect(c.locator('.offer .price-days')).toHaveText('Rs 1,500 per day × 2 days = Rs 3,000')
   await accept.click()
   await expect(c).toHaveURL(new RegExp(`/app/jobs/${id}/status$`))
   await expect(c.getByRole('heading', { name: `Booked with ${WORKER_NAME}` })).toBeVisible()
+  await expect(c.locator('.card-accent .price-days')).toHaveText('Rs 1,500 per day × 2 days = Rs 3,000')
 
   // The customer's page shows the start code.
   const code = (await c.locator('.start-code-digits').textContent())!.replace(/\s/g, '')

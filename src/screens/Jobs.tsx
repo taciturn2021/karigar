@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { JobsTable, jobHref } from '../components/JobsTable'
 import { Task } from '../components/Task'
-import { Badge, JobCard, Skeletons, StatePanel } from '../components/ui'
+import { Badge, DayPrice, JobCard, Skeletons, StatePanel } from '../components/ui'
 import type { JobStatus } from '../contract'
 import { api } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { Link } from '../lib/router'
 import { useLoad, useMe } from '../lib/session'
-import { isActive, rupees, STATUS, TRADES } from '../lib/trades'
+import { isActive, STATUS, TRADES } from '../lib/trades'
 
 type Filter = 'current' | 'completed' | 'cancelled' | 'all'
 const FILTERS: { key: Filter; en: string; ur: string }[] = [
@@ -64,7 +64,7 @@ export function Jobs() {
                   <span>{t(`${TRADES[job.trade].en} job`, `${TRADES[job.trade].ur} کا کام`)}</span>
                   <Badge tone={STATUS[job.status].tone}>{t(STATUS[job.status].en, STATUS[job.status].ur)}</Badge>
                 </div>
-                {job.agreed_price !== null && <p className="price">{rupees(job.agreed_price)}</p>}
+                {job.agreed_price !== null && <DayPrice price={job.agreed_price} days={job.days} />}
               </Link>
             ))}
           </div>

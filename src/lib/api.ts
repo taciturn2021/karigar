@@ -6,8 +6,9 @@ export type Me = { user: User; worker: WorkerCard | null }
 export type WorkerProfileInput = {
   name: string; trade: Trade; skills: string[]; years_exp: number | null; area: string | null
   lat: number | null; lng: number | null; intro_audio_url: string | null
+  team_size?: number | null // left out or null: the stored size stays
 }
-export type NewJob = { worker_id: number; trade: Trade; description: string; urgency: Urgency; lat: number; lng: number; photo_url?: string }
+export type NewJob = { worker_id: number; trade: Trade; description: string; urgency: Urgency; lat: number; lng: number; photo_url?: string; days?: number }
 
 export class ApiError extends Error {
   status: number
@@ -58,8 +59,8 @@ export const api = {
   onboard: (audio: Blob, field: OnboardField) => http<OnboardAnswer>('POST', '/workers/onboard', form({ audio, field })),
   saveWorker: (p: WorkerProfileInput) => http<WorkerCard>('PUT', '/workers/me', p),
   setOnline: (is_online: boolean) => http<WorkerCard>('PUT', '/workers/me/online', { is_online }),
-  listWorkers: (q: { trade: Trade; lat: number; lng: number; radius_km: number }) =>
-    http<WorkerCard[]>('GET', `/workers?trade=${q.trade}&lat=${q.lat}&lng=${q.lng}&radius_km=${q.radius_km}`),
+  listWorkers: (q: { trade: Trade; lat: number; lng: number; radius_km: number; teams?: boolean }) =>
+    http<WorkerCard[]>('GET', `/workers?trade=${q.trade}&lat=${q.lat}&lng=${q.lng}&radius_km=${q.radius_km}${q.teams ? '&team=1' : ''}`),
   getWorker: (id: number) => http<WorkerDetail>('GET', `/workers/${id}`),
   analyzeProblem: (p: { text?: string; audio?: Blob }) => http<Problem>('POST', '/problems', form(p)),
   createJob: (j: NewJob) => http<Job>('POST', '/jobs', j),

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import type MapPickerComponent from '../components/MapPicker'
 import { Task } from '../components/Task'
-import { Alert, Badge, Skeletons, StatePanel, TradeGrid, TradeIcon } from '../components/ui'
+import { Alert, Badge, Skeletons, StatePanel, Stepper, TeamBadge, TradeGrid, TradeIcon } from '../components/ui'
 import type { Problem as Analysis, Trade, Urgency } from '../contract'
 import { api } from '../lib/api'
 import { useRecorder } from '../lib/audio'
@@ -14,7 +14,7 @@ import { useLoad, useRole } from '../lib/session'
 import { initials, km, rupees, TRADES, URGENCY } from '../lib/trades'
 
 function applyProblem(p: Analysis) {
-  problemDraft.set({ description: p.description, trade: p.trade, trade_confidence: p.trade_confidence, urgency: p.urgency, price_range: p.price_range })
+  problemDraft.set({ description: p.description, trade: p.trade, trade_confidence: p.trade_confidence, urgency: p.urgency, price_range: p.price_range, days: 1 })
   navigate('/app/find/confirm')
 }
 
@@ -65,7 +65,7 @@ export function Problem() {
       <div className="divider" />
       <div className="stack-sm">
         <h2>{t('Know who you need?', 'معلوم ہے کون چاہیے؟')}</h2>
-        <TradeGrid onPick={(trade) => { problemDraft.set({ trade, trade_confidence: 1, price_range: null }); navigate('/app/find/confirm') }} />
+        <TradeGrid onPick={(trade) => { problemDraft.set({ trade, trade_confidence: 1, price_range: null, days: 1 }); navigate('/app/find/confirm') }} />
       </div>
     </Task>
   )
@@ -108,10 +108,15 @@ export function ProblemConfirm() {
         </div>
         <p className="note">{t('Urgency helps explain your request. It does not schedule a later booking.', 'اس سے کاریگر کو پتا چلتا ہے کہ کام کتنا جلدی کا ہے۔ اس سے بعد کی بکنگ نہیں ہوتی۔')}</p>
       </div>
+      <div className="stack-sm">
+        <Stepper id="days" label={t('How many days of work?', 'کتنے دن کا کام ہے؟')} value={draft.days} min={1} max={30}
+          unit={(n) => (n === 1 ? t('day', 'دن') : t('days', 'دن'))} onChange={(days) => update({ days })} />
+        {draft.days > 1 && <p className="note">{t('Prices are agreed per day. The worker stays on your job until it is done.', 'قیمت روزانہ کے حساب سے طے ہوگی۔ کام ختم ہونے تک کاریگر آپ کے کام پر رہے گا۔')}</p>}
+      </div>
       <section className="card card-soft">
         {range ? (
           <>
-            <p className="caption muted">{t(`Typical completed ${tr.en} jobs`, `${tr.ur} کے مکمل کاموں کی عام قیمت`)}</p>
+            <p className="caption muted">{draft.days > 1 ? t(`Typical ${tr.en} price for one day`, `${tr.ur} کی ایک دن کی عام قیمت`) : t(`Typical completed ${tr.en} jobs`, `${tr.ur} کے مکمل کاموں کی عام قیمت`)}</p>
             <p className="price">{rupees(range.low)}–{range.high.toLocaleString('en-PK')}</p>
             <p className="note">{t(`Based on ${range.sample} completed jobs. A guide, not a quote. Agree your final price in chat.`, `${range.sample} مکمل کاموں کے مطابق۔ یہ صرف اندازہ ہے، پکی قیمت نہیں۔ اصل قیمت چیٹ میں طے کریں۔`)}</p>
           </>
@@ -196,9 +201,9 @@ export function WorkerList() {
   const me = useRole('customer')
   const t = useT()
   const [draft, setDraft] = useState(problemDraft.get())
-  const { trade, lat, lng, radius_km } = draft
+  const { trade, lat, lng, radius_km, teams } = draft
   const ready = trade !== null && lat !== null && lng !== null
-  const workers = useLoad(() => (ready ? api.listWorkers({ trade, lat, lng, radius_km }) : Promise.resolve([])), [trade, lat, lng, radius_km])
+  const workers = useLoad(() => (ready ? api.listWorkers({ trade, lat, lng, radius_km, teams }) : Promise.resolve([])), [trade, lat, lng, radius_km, teams])
 
   if (!me) return null
   if (!ready) return (
@@ -209,6 +214,11 @@ export function WorkerList() {
   )
   const tr = TRADES[trade]
   const s = workers.state
+  const teamFilter = (
+    <button type="button" className={`button outline team-filter ${teams ? 'selected' : ''}`} aria-pressed={teams} onClick={() => setDraft(problemDraft.set({ teams: !teams }))}>
+      <Icon name="Users" />{t('Teams only', 'صرف ٹیمیں')}
+    </button>
+  )
 
   return (
     <Task screen="13-worker-list" wide>
@@ -224,7 +234,10 @@ export function WorkerList() {
         </>
       ) : s.data.length === 0 ? (
         <>
-          <div className="section-heading"><h1>{t('No one free nearby', 'قریب کوئی فارغ نہیں')}</h1><p className="muted">{t('Try a wider area. We only show workers who are available now.', 'ذرا دور تک ڈھونڈیں۔ ہم صرف وہ کاریگر دکھاتے ہیں جو ابھی دستیاب ہیں۔')}</p></div>
+          <div className="section-heading">{teams
+            ? <><h1>{t('No teams free nearby', 'قریب کوئی ٹیم فارغ نہیں')}</h1><p className="muted">{t('Turn off Teams only to see everyone, or try a wider area.', 'سب کو دیکھنے کے لیے ’صرف ٹیمیں‘ بند کریں، یا ذرا دور تک ڈھونڈیں۔')}</p></>
+            : <><h1>{t('No one free nearby', 'قریب کوئی فارغ نہیں')}</h1><p className="muted">{t('Try a wider area. We only show workers who are available now.', 'ذرا دور تک ڈھونڈیں۔ ہم صرف وہ کاریگر دکھاتے ہیں جو ابھی دستیاب ہیں۔')}</p></>}</div>
+          {teamFilter}
           <div className="empty-art"><Icon name="Search" /></div>
           {radius_km < 10 && (
             <button className="button full" type="button" onClick={() => setDraft(problemDraft.set({ radius_km: 10 }))}>
@@ -239,10 +252,11 @@ export function WorkerList() {
             <span className="row caption muted"><Icon name="MapPin" className="icon-sm" />{t(`Within ${radius_km} km`, `${radius_km} کلومیٹر کے اندر`)}</span>
             <span className="caption muted">{t('Nearest first', 'سب سے قریب پہلے')}</span>
           </div>
+          {teamFilter}
           {draft.price_range && (
             <section className="card card-soft">
               <div className="row between">
-                <div><p className="caption muted">{t(`Typical ${tr.en} job`, `${tr.ur} کے کام کی عام قیمت`)}</p><h3>{rupees(draft.price_range.low)}–{draft.price_range.high.toLocaleString('en-PK')}</h3></div>
+                <div><p className="caption muted">{draft.days > 1 ? t(`Typical ${tr.en} price for one day`, `${tr.ur} کی ایک دن کی عام قیمت`) : t(`Typical ${tr.en} job`, `${tr.ur} کے کام کی عام قیمت`)}</p><h3>{rupees(draft.price_range.low)}–{draft.price_range.high.toLocaleString('en-PK')}</h3></div>
                 <Icon name="Banknote" />
               </div>
             </section>
@@ -252,7 +266,7 @@ export function WorkerList() {
               <Link key={w.id} className="worker-link" href={`/app/workers/${w.id}`}>
                 <div className="row">
                   <span className="avatar">{initials(w.name)}</span>
-                  <div className="grow"><h3>{w.name}</h3><p className="caption muted">{[t(tr.en, `${tr.ur} کا کام`), w.area].filter(Boolean).join(' · ')}</p></div>
+                  <div className="grow"><h3>{w.name}</h3><p className="caption muted">{[t(tr.en, `${tr.ur} کا کام`), w.area].filter(Boolean).join(' · ')}</p><TeamBadge size={w.team_size} /></div>
                   <Icon name="ChevronRight" />
                 </div>
                 <div className="worker-meta">

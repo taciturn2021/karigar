@@ -128,20 +128,22 @@ export function urduMessage(g: Gateway, text: string): Promise<string> {
 }
 
 const briefPrompt = `You write a very short new-job alert for a Pakistani trade worker with limited literacy. It is shown under a speaker button and read aloud.
-Input is JSON: trade, urgency (now / today / flexible), distance_km (may be missing), description (the customer's own words: English, Roman Urdu, Urdu script, or mixed).
+Input is JSON: trade, urgency (now / today / flexible), distance_km (may be missing), days (working days, only present when more than 1), description (the customer's own words: English, Roman Urdu, Urdu script, or mixed).
 Output ONLY 1 or 2 short sentences in simple spoken Urdu, written in Urdu (Perso-Arabic) script. Never use Devanagari.
-Say what the work is, how far (whole kilometres; under 1 km say "قریب"; skip it if distance_km is missing), and when: now = ابھی، today = آج، flexible = جب آپ کو وقت ملے.
+Say what the work is, how far (whole kilometres; under 1 km say "قریب"; skip it if distance_km is missing), and when: now = ابھی، today = آج، flexible = جب آپ کو وقت ملے. If days is given, say how many days the work takes (for example "3 دن کا کام").
 Trades: electrician الیکٹریشن، plumber پلمبر، ac_technician اے سی، carpenter کارپینٹر، mechanic مکینک.
 Keep Islamabad sector codes in Latin exactly as written (G-10, F-6). Do not add facts the input does not give. Numbers as Western digits. No greeting, no quotes, no explanation.`;
 
 // BriefInput is what the job alert is written from.
-export type BriefInput = { trade: string; urgency: string; distanceKm: number | null; description: string };
+export type BriefInput = { trade: string; urgency: string; distanceKm: number | null; days: number; description: string };
 
 // jobBrief writes the short Urdu alert the worker sees and hears for a new job.
 export function jobBrief(g: Gateway, inp: BriefInput): Promise<string> {
-  // Fixed key order (it is part of the cache key), distance_km left out when unknown.
+  // Fixed key order (it is part of the cache key), distance_km left out when unknown and days for
+  // a one-day job, so one-day briefs read as before.
   const input: Record<string, unknown> = { trade: inp.trade, urgency: inp.urgency };
   if (inp.distanceKm !== null) input.distance_km = inp.distanceKm;
+  if (inp.days > 1) input.days = inp.days;
   input.description = inp.description;
   return g.llm(briefPrompt, safeJSON(input), isUrdu);
 }

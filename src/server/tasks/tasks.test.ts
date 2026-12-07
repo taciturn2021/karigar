@@ -37,7 +37,7 @@ function fake(o: { msg?: Message; row?: Partial<Row>; review?: Review; reviews?:
     lines: [] as string[],
     brief: null as BriefInput | null,
   };
-  const r = { id: 0, worker_id: 0, trade: "", urgency: "", description: "", lat: 0, lng: 0, ...o.row } as Row;
+  const r = { id: 0, worker_id: 0, trade: "", urgency: "", description: "", lat: 0, lng: 0, days: 1, ...o.row } as Row;
   const d: TaskDeps = {
     jobs: {
       messageByID: async () => {
@@ -131,6 +131,12 @@ describe("tasks", () => {
     expect(got.brief?.trade).toBe("plumber");
     expect(got.brief?.distanceKm).toBe(1.2);
     expect(got.speech[0]).toEqual(["نیا کام", "/media/audio/x.mp3"]);
+  });
+
+  it("job brief carries the number of days", async () => {
+    const { d, got } = fake({ row: { id: 9, trade: "carpenter", urgency: "today", description: "wardrobe", worker_id: 4, days: 3 } });
+    await jobBrief(d, 9);
+    expect(got.brief?.days).toBe(3);
   });
 
   it("review analyze uses text and voice", async () => {

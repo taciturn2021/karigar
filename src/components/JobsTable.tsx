@@ -29,7 +29,13 @@ export function JobsTable({ jobs }: { jobs: Job[] }) {
               </td>
               <td data-label={cols.worker}>{j.worker.name}</td>
               <td data-label={cols.status}><Badge tone={j.status === 'completed' && !j.reviewed ? 'warning' : STATUS[j.status].tone}>{j.status === 'completed' && !j.reviewed ? t('Review due', 'ریویو باقی') : t(STATUS[j.status].en, STATUS[j.status].ur)}</Badge></td>
-              <td data-label={cols.price} className="num digits">{j.agreed_price !== null ? rupees(j.agreed_price) : '—'}</td>
+              <td data-label={cols.price} className="num">
+                {/* A multi-day job shows its total with the daily rate and days underneath. */}
+                <span className="price-cell">
+                  {j.total_price !== null ? <span className="digits">{rupees(j.total_price)}</span> : '—'}
+                  {j.agreed_price !== null && j.days > 1 && <small className="muted">{t(`${rupees(j.agreed_price)} per day × ${j.days} days`, `${rupees(j.agreed_price)} روزانہ × ${j.days} دن`)}</small>}
+                </span>
+              </td>
               <td data-label={cols.date} className="digits">{shortDate(j.completed_at ?? j.created_at)}</td>
             </tr>
           ))}

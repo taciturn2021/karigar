@@ -28,6 +28,7 @@ export function profileInput(body: unknown): ProfileInput {
     lat: opt(b.lat, "number") ?? 0,
     lng: opt(b.lng, "number") ?? 0,
     intro_audio_url: opt(b.intro_audio_url, "string"),
+    team_size: int(b.team_size),
   };
 }
 
@@ -70,7 +71,7 @@ export const setOnlineHandler = (s: WorkersService): Handler<unknown> =>
     return s.setOnline(uid, online);
   });
 
-// GET /api/workers?trade=&lat=&lng=&radius_km= (any signed-in user)
+// GET /api/workers?trade=&lat=&lng=&radius_km=&team= (any signed-in user); team=1 lists teams only
 export function searchHandler(s: WorkersService): Handler<unknown> {
   return async (req) => {
     const q = new URL(req.url).searchParams;
@@ -82,7 +83,9 @@ export function searchHandler(s: WorkersService): Handler<unknown> {
       if (r === null || Number.isNaN(r) || r <= 0) throw badRequest("invalid radius_km");
       radius = Math.min(r, 50);
     }
-    return json(200, await s.search(q.get("trade") ?? "", from, radius));
+    const team = q.get("team") ?? "";
+    if (team !== "" && team !== "0" && team !== "1") throw badRequest("team must be 0 or 1");
+    return json(200, await s.search(q.get("trade") ?? "", from, radius, team === "1"));
   };
 }
 

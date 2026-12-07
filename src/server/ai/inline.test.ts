@@ -135,7 +135,7 @@ describe("inline ai", () => {
     console.log(`classify: ${JSON.stringify(c)} err=${cErr}`);
     expect.soft(c?.trade, "expected ac_technician").toBe("ac_technician");
 
-    const [brief, bErr] = await settle(jobBrief(g, { trade: "plumber", urgency: "now", distanceKm: null, description: "Kitchen sink leak ho raha hai, G-10/2" }));
+    const [brief, bErr] = await settle(jobBrief(g, { trade: "plumber", urgency: "now", distanceKm: null, days: 1, description: "Kitchen sink leak ho raha hai, G-10/2" }));
     console.log(`brief: ${JSON.stringify(brief)} err=${bErr}`);
     const [tags, tErr] = await settle(reviewTags(g, "Time pe aaya, kaam saaf kiya aur paise bhi theek liye"));
     console.log(`tags: ${JSON.stringify(tags)} err=${tErr}`);

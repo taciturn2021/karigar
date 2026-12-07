@@ -22,6 +22,7 @@ export function createInput(body: unknown): CreateInput {
     lat: jsonOpt(b.lat, "number") ?? 0,
     lng: jsonOpt(b.lng, "number") ?? 0,
     photo_url: jsonOpt(b.photo_url, "string"),
+    days: jsonInt(b.days) ?? 1,
   };
 }
 

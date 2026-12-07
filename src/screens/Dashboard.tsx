@@ -42,9 +42,9 @@ function CustomerDashboard() {
 
   const list = s.data
   const done = list.filter((j) => j.status === 'completed')
-  const paid = done.reduce((n, j) => n + (j.agreed_price ?? 0), 0)
+  const paid = done.reduce((n, j) => n + (j.total_price ?? 0), 0)
   const toReview = done.filter((j) => !j.reviewed)
-  const byTrade = Object.entries(done.reduce<Record<string, number>>((m, j) => ({ ...m, [j.trade]: (m[j.trade] ?? 0) + (j.agreed_price ?? 0) }), {}))
+  const byTrade = Object.entries(done.reduce<Record<string, number>>((m, j) => ({ ...m, [j.trade]: (m[j.trade] ?? 0) + (j.total_price ?? 0) }), {}))
     .sort((a, b) => b[1] - a[1]) as [Trade, number][]
   const top = byTrade[0]?.[1] ?? 1
 
@@ -64,7 +64,7 @@ function CustomerDashboard() {
       <StatTiles tiles={[
         { label: t('Active jobs', 'جاری کام'), value: String(list.filter((j) => isActive(j.status)).length), icon: 'BriefcaseBusiness', accent: true },
         { label: t('Completed', 'مکمل'), value: String(done.length), icon: 'CircleCheck' },
-        { label: t('Paid to workers', 'کاریگروں کو ادا کیا'), value: rupees(paid), icon: 'Banknote', note: t('Agreed prices of completed jobs', 'مکمل کاموں کی طے شدہ قیمتیں') },
+        { label: t('Paid to workers', 'کاریگروں کو ادا کیا'), value: rupees(paid), icon: 'Banknote', note: t('Agreed totals of completed jobs', 'مکمل کاموں کی طے شدہ کل قیمتیں') },
         { label: t('Reviews due', 'باقی ریویو'), value: String(toReview.length), icon: 'Star' },
       ]} />
 
@@ -118,7 +118,7 @@ function CustomerDashboard() {
           <header className="panel-head"><h2>{t('Need something fixed?', 'کچھ ٹھیک کروانا ہے؟')}</h2></header>
           <div className="quick-trades">
             {(Object.keys(TRADES) as Trade[]).map((k) => (
-              <Link key={k} href="/app/find/confirm" className="quick-trade" data-trade={k} onClick={() => problemDraft.set({ trade: k, trade_confidence: 1, description: '', price_range: null })}><Icon name={TRADES[k].icon} />{t(TRADES[k].en, TRADES[k].ur)}</Link>
+              <Link key={k} href="/app/find/confirm" className="quick-trade" data-trade={k} onClick={() => problemDraft.set({ trade: k, trade_confidence: 1, description: '', price_range: null, days: 1 })}><Icon name={TRADES[k].icon} />{t(TRADES[k].en, TRADES[k].ur)}</Link>
             ))}
           </div>
         </section>

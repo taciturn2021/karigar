@@ -29,6 +29,7 @@ const input = (trade: string, at: LatLng): ProfileInput => ({
   lat: at.lat,
   lng: at.lng,
   intro_audio_url: null,
+  team_size: null,
 });
 
 // newEnv builds the service on a fresh schema with empty stand-ins for stats, reviews and
@@ -96,11 +97,12 @@ describe("saveProfile", () => {
       lat: f6.lat,
       lng: f6.lng,
       intro_audio_url: "/media/audio/x.webm",
+      team_size: null,
     });
-    expect(card).toMatchObject({ id, name: "Ali Khan", trade: "plumber", years_exp: 4, area: "F-6", intro_audio_url: "/media/audio/x.webm", is_online: false, available: false, tags: [] });
+    expect(card).toMatchObject({ id, name: "Ali Khan", trade: "plumber", years_exp: 4, team_size: 1, area: "F-6", intro_audio_url: "/media/audio/x.webm", is_online: false, available: false, tags: [] });
     expect(card.photo_url).toMatch(/^https:\/\/img\//); // falls back to the user's photo
     expect(Object.keys(card)).toEqual([
-      "id", "name", "trade", "area", "years_exp", "photo_url", "intro_audio_url", "is_online", "available",
+      "id", "name", "trade", "area", "years_exp", "team_size", "photo_url", "intro_audio_url", "is_online", "available",
       "distance_km", "rating_avg", "jobs_done", "trust_summary", "tags",
     ]);
     expect(card).toMatchObject({ distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null });
@@ -118,7 +120,7 @@ describe("saveProfile", () => {
     const e = await newEnv();
     const id = await e.user("worker");
     await e.svc.saveProfile(id, { ...input("plumber", f6), skills: ["pipes", "geyser"], intro_audio_url: "/media/audio/intro.webm" });
-    const card = await e.svc.saveProfile(id, { name: "Ali", trade: "electrician", skills: [], years_exp: 3, area: "G-10", lat: 0, lng: 0, intro_audio_url: null });
+    const card = await e.svc.saveProfile(id, { name: "Ali", trade: "electrician", skills: [], years_exp: 3, area: "G-10", lat: 0, lng: 0, intro_audio_url: null, team_size: null });
     expect(card).toMatchObject({ trade: "electrician", years_exp: 3, area: "G-10", intro_audio_url: "/media/audio/intro.webm" });
     const { rows } = await e.db.query("SELECT skills, lat, lng, intro_audio_url FROM worker_profiles WHERE user_id = $1", [id]);
     expect(rows[0]).toEqual({ skills: ["pipes", "geyser"], lat: f6.lat, lng: f6.lng, intro_audio_url: "/media/audio/intro.webm" });
@@ -144,6 +146,8 @@ describe("saveProfile", () => {
       "years negative": ok({ years_exp: -1 }),
       "years too big": ok({ years_exp: 81 }),
       "too many skills": ok({ skills: Array.from({ length: 21 }, (_, i) => `s${i}`) }),
+      "team of 0": ok({ team_size: 0 }),
+      "team of 21": ok({ team_size: 21 }),
     };
     for (const [name, inp] of Object.entries(cases)) {
       await expect(e.svc.saveProfile(id, inp), name).rejects.toEqual(wantErr(400, "bad_request"));
@@ -151,6 +155,20 @@ describe("saveProfile", () => {
     expect(e.setNames).toEqual([]);
     // 80 characters (not bytes) is fine.
     expect((await e.svc.saveProfile(id, ok({ name: "é".repeat(80) }))).name).toBe("é".repeat(80));
+  });
+});
+
+describe("team size", () => {
+  it("defaults to 1, is set and kept when left out", async () => {
+    const e = await newEnv();
+    const id = await e.user("worker");
+    expect((await e.svc.saveProfile(id, input("carpenter", f6))).team_size).toBe(1);
+    expect((await e.svc.saveProfile(id, { ...input("carpenter", f6), team_size: 4 })).team_size).toBe(4);
+    expect((await e.svc.saveProfile(id, input("carpenter", g10))).team_size).toBe(4); // null keeps it
+    expect((await e.svc.saveProfile(id, { ...input("carpenter", f6), team_size: 1 })).team_size).toBe(1);
+    expect((await e.svc.saveProfile(id, { ...input("carpenter", f6), team_size: 20 })).team_size).toBe(20);
+    const other = await e.user("worker");
+    expect((await e.svc.saveProfile(other, { ...input("carpenter", f6), team_size: 3 })).team_size).toBe(3);
   });
 });
 
@@ -207,6 +225,10 @@ describe("search", () => {
     got = await e.svc.search("", null, 5);
     expect(idsOf(got)).toEqual([wF6, wG10, wSad]);
     for (const c of got) expect(c.distance_km).toBeNull();
+    // Teams only: workers with helpers.
+    await e.db.query("UPDATE worker_profiles SET team_size = 3 WHERE user_id = ANY($1)", [[wSad, busy]]);
+    expect(idsOf(await e.svc.search("", g10, 50, true))).toEqual([wSad]);
+    expect(idsOf(await e.svc.search("plumber", g10, 50))).toEqual([wF6, wSad]);
     // A busy worker is available again once the job completes.
     await e.db.query("UPDATE jobs SET status = 'completed' WHERE worker_id = $1", [busy]);
     expect(idsOf(await e.svc.search("", null, 5))).toEqual([wF6, wG10, wSad, busy]);
@@ -323,6 +345,8 @@ describe("HTTP", () => {
     const c = await check(await r.save(req("PUT", "/api/workers/me", w, "worker", input("plumber", f6))), 200);
     expect(c).toMatchObject({ id: w, trade: "plumber" });
     expect(await check(await r.save(req("PUT", "/api/workers/me", w, "worker", input("chef", f6))), 400)).toEqual({ error: "bad_request", message: "invalid trade" });
+    expect(await check(await r.save(req("PUT", "/api/workers/me", w, "worker", { ...input("plumber", f6), team_size: 21 })), 400)).toEqual({ error: "bad_request", message: "team_size must be 1 to 20" });
+    expect((await check(await r.save(req("PUT", "/api/workers/me", w, "worker", { ...input("plumber", f6), team_size: 5 })), 200)).team_size).toBe(5);
     const on = await r.online(req("PUT", "/api/workers/me/online", w, "worker", { is_online: true }));
     expect(on.status).toBe(200);
     expect(await on.text()).toContain(`"is_online":true`);
@@ -332,7 +356,7 @@ describe("HTTP", () => {
     for (const b of ["{not json", "[]", `{"is_online":"yes"}`]) {
       expect(await check(await r.online(req("PUT", "/api/workers/me/online", w, "worker", b)), 400)).toEqual({ error: "bad_request", message: "invalid JSON body" });
     }
-    for (const b of [{ ...input("plumber", f6), years_exp: 4.5 }, { ...input("plumber", f6), lat: "33" }, { ...input("plumber", f6), skills: "a" }, { ...input("plumber", f6), name: 5 }]) {
+    for (const b of [{ ...input("plumber", f6), years_exp: 4.5 }, { ...input("plumber", f6), lat: "33" }, { ...input("plumber", f6), skills: "a" }, { ...input("plumber", f6), name: 5 }, { ...input("plumber", f6), team_size: 2.5 }, { ...input("plumber", f6), team_size: "4" }]) {
       expect((await check(await r.save(req("PUT", "/api/workers/me", w, "worker", b)), 400)).message).toBe("invalid JSON body");
     }
   });
@@ -342,12 +366,12 @@ describe("HTTP", () => {
     const e = await newEnv();
     const r = await routes(e.svc);
     const w = await e.user("worker");
-    await check(await r.save(req("PUT", "/api/workers/me", w, "worker", { ...input("plumber", f6), skills: ["pipes"], intro_audio_url: "/media/audio/i.webm" })), 200);
+    await check(await r.save(req("PUT", "/api/workers/me", w, "worker", { ...input("plumber", f6), skills: ["pipes"], intro_audio_url: "/media/audio/i.webm", team_size: 3 })), 200);
     const c = await check(
       await r.save(req("PUT", "/api/workers/me", w, "worker", { name: "Ali", trade: "plumber", skills: [], years_exp: 5, area: "F-6", lat: null, lng: null, intro_audio_url: null })),
       200,
     );
-    expect(c).toMatchObject({ name: "Ali", years_exp: 5, area: "F-6", intro_audio_url: "/media/audio/i.webm" });
+    expect(c).toMatchObject({ name: "Ali", years_exp: 5, area: "F-6", intro_audio_url: "/media/audio/i.webm", team_size: 3 });
     const { rows } = await e.db.query("SELECT skills, lat, lng FROM worker_profiles WHERE user_id = $1", [w]);
     expect(rows[0]).toEqual({ skills: ["pipes"], lat: f6.lat, lng: f6.lng });
   });
@@ -364,6 +388,15 @@ describe("HTTP", () => {
     await e.worker("plumber", saddar, true);
     const cards = await check(await r.search(req("GET", `/api/workers?trade=plumber&lat=${f6.lat}&lng=${f6.lng}&radius_km=5`, cust, "customer")), 200);
     expect(cards.map((c: WorkerCard) => c.id)).toEqual([wF6]);
+    expect(cards[0].team_size).toBe(1);
+    // team=1 lists teams only; team=0 or no team lists everyone.
+    const team = await e.worker("plumber", f6, true);
+    await e.db.query("UPDATE worker_profiles SET team_size = 4 WHERE user_id = $1", [team]);
+    const near = `/api/workers?trade=plumber&lat=${f6.lat}&lng=${f6.lng}&radius_km=5`;
+    expect((await check(await r.search(req("GET", near + "&team=1", cust, "customer")), 200)).map((c: WorkerCard) => [c.id, c.team_size])).toEqual([[team, 4]]);
+    expect(await check(await r.search(req("GET", near + "&team=0", cust, "customer")), 200)).toHaveLength(2);
+    expect(await check(await r.search(req("GET", near + "&team=yes", cust, "customer")), 400)).toEqual({ error: "bad_request", message: "team must be 0 or 1" });
+    await e.db.query("UPDATE worker_profiles SET is_online = false WHERE user_id = $1", [team]);
 
     for (const q of ["radius_km=abc", "radius_km=0", "radius_km=-3", "radius_km=nan", "radius_km=1e999", "radius_km=%205", "lat=abc&lng=1", "lat=33.7", "lng=73", "lat=91&lng=0", "lat=0&lng=181", "lat=inf&lng=0"]) {
       await check(await r.search(req("GET", "/api/workers?" + q, cust, "customer")), 400, "bad_request");

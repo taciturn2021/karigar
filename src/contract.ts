@@ -16,6 +16,7 @@ export type OnboardAnswer = {                // AI reading of one spoken answer;
 
 export type WorkerCard = {
   id: number; name: string; trade: Trade; area: string | null; years_exp: number | null;
+  team_size: number;                  // the worker plus helpers, 1 to 20; 1 = works alone
   photo_url: string | null; intro_audio_url: string | null;
   is_online: boolean; available: boolean; distance_km: number | null;
   rating_avg: number | null; jobs_done: number; trust_summary: string | null; tags: string[];
@@ -32,7 +33,9 @@ export type Problem = { trade: Trade | null; trade_confidence: number; urgency: 
 
 export type Job = { id: number; customer: User; worker: WorkerCard; trade: Trade; description: string;
              urgency: Urgency; photo_url: string | null; status: JobStatus;
-             agreed_price: number | null;
+             days: number;                // working days, 1 to 30, fixed when the request is made
+             agreed_price: number | null; // the daily rate when days > 1
+             total_price: number | null;  // agreed_price × days; null until a price is agreed
              start_code: string | null;   // 4 digits; only to the customer, only while confirmed
              brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; arrive via job.updated
              created_at: string; completed_at: string | null; reviewed: boolean };

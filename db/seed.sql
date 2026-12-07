@@ -3,6 +3,8 @@
 -- Workers: firebase_uid 'seed-1'..'seed-40' (8 per trade, in trade order).
 -- Customers: firebase_uid 'seed-c1'..'seed-c8'.
 -- Jobs are only 'completed' or 'cancelled' so nobody is made unavailable.
+-- 8 workers work as a team (team_size 2 to 6); 4 completed jobs ran over several days, with
+-- agreed_price as the daily rate.
 BEGIN;
 
 -- ---------------------------------------------------------------------------
@@ -84,12 +86,16 @@ ON CONFLICT (firebase_uid) DO NOTHING;
 -- ---------------------------------------------------------------------------
 -- 3. Worker profiles. Area centres + small deterministic jitter (+-0.006).
 --    34 of 40 online (offline: 7, 14, 21, 28, 35, 40).
+--    Teams, mostly in trades where helpers are common (carpentry, AC installs, wiring):
+--    4 (3), 13 (2), 19 (3), 22 (2), 25 (4), 27 (3), 30 (6), 37 (2). Everyone else works alone.
 -- ---------------------------------------------------------------------------
-INSERT INTO worker_profiles (user_id, trade, skills, years_exp, area, lat, lng, is_online)
+INSERT INTO worker_profiles (user_id, trade, skills, years_exp, area, lat, lng, is_online, team_size)
 SELECT u.id, w.trade, w.skills::text[], w.years_exp, w.area,
        a.lat + (((w.n * 37) % 13) - 6) / 1000.0,
        a.lng + (((w.n * 53) % 13) - 6) / 1000.0,
-       (w.n % 7 <> 0 AND w.n <> 40)
+       (w.n % 7 <> 0 AND w.n <> 40),
+       CASE w.n WHEN 4 THEN 3 WHEN 13 THEN 2 WHEN 19 THEN 3 WHEN 22 THEN 2
+                WHEN 25 THEN 4 WHEN 27 THEN 3 WHEN 30 THEN 6 WHEN 37 THEN 2 ELSE 1 END
 FROM seed_workers w
 JOIN users u ON u.firebase_uid = 'seed-' || w.n
 JOIN (VALUES
@@ -105,6 +111,9 @@ ON CONFLICT (user_id) DO NOTHING;
 -- ---------------------------------------------------------------------------
 -- 4. Jobs (90 completed + 5 cancelled) and 5. reviews (one per completed job)
 --    Workers 8, 20, 36 get no jobs/reviews. Skipped entirely if seed jobs exist.
+--    Multi-day jobs (agreed_price is per day, completed_at days later): job 23 (3 days) and
+--    job 60 (2 days) for worker 25's team, job 28 (5 days) for worker 30's team, job 65 (4 days)
+--    for worker 30's team.
 -- ---------------------------------------------------------------------------
 WITH
 pool AS (
@@ -182,16 +191,22 @@ rv(kind, idx, body, tags) AS (VALUES
 gen AS (
   SELECT i,
     u.id AS worker_id, c.id AS customer_id, wp.trade,
-    tp.descs[(i * 5) % 8 + 1] AS description,
+    CASE i WHEN 23 THEN 'Need a wardrobe built for the bedroom'
+           WHEN 28 THEN 'Poore ghar ke darwazon ki polish aur repair'
+           WHEN 60 THEN 'Kitchen cabinets ki repair karwani hai'
+           WHEN 65 THEN 'New kitchen cabinets banwane hain'
+           ELSE tp.descs[(i * 5) % 8 + 1] END AS description,
     (ARRAY['now','today','flexible'])[(i * 2) % 3 + 1] AS urgency,
     wp.lat + (((i * 29) % 11) - 5) / 2000.0 AS lat,
     wp.lng + (((i * 31) % 11) - 5) / 2000.0 AS lng,
     CASE WHEN i <= 90 THEN 'completed' ELSE 'cancelled' END AS status,
+    CASE i WHEN 23 THEN 3 WHEN 28 THEN 5 WHEN 60 THEN 2 WHEN 65 THEN 4 ELSE 1 END AS days,
     CASE WHEN i <= 90 THEN (tp.lo + (i * 263) % (tp.hi - tp.lo + 1)) / 50 * 50 END AS agreed_price,
     now() - (((i * 907) % 85000) + 900) * interval '1 minute' AS created_at,
     CASE WHEN i <= 90
       THEN now() - (((i * 907) % 85000) + 900) * interval '1 minute'
-           + (2 + i % 5) * interval '1 hour' + (i % 4) * interval '15 minutes' END AS completed_at,
+           + (2 + i % 5) * interval '1 hour' + (i % 4) * interval '15 minutes'
+           + (CASE i WHEN 23 THEN 2 WHEN 28 THEN 4 WHEN 60 THEN 1 WHEN 65 THEN 3 ELSE 0 END) * interval '1 day' END AS completed_at,
     CASE WHEN i IN (17, 71) THEN 'low' WHEN i % 15 = 4 THEN 'mid' ELSE 'pos' END AS rkind,
     CASE WHEN i IN (17, 71) THEN (CASE WHEN i = 17 THEN 0 ELSE 1 END)
          WHEN i % 15 = 4 THEN (i / 15) % 4
@@ -212,9 +227,9 @@ gen AS (
 ),
 ins AS (
   INSERT INTO jobs (customer_id, worker_id, trade, description, urgency, lat, lng,
-                    status, agreed_price, created_at, completed_at)
+                    status, days, agreed_price, created_at, completed_at)
   SELECT customer_id, worker_id, trade, description, urgency, lat, lng,
-         status, agreed_price, created_at, completed_at
+         status, days, agreed_price, created_at, completed_at
   FROM gen
   ORDER BY i
   RETURNING id, worker_id, created_at, completed_at, status

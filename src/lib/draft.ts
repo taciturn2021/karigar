@@ -10,6 +10,8 @@ export type ProblemDraft = {
   lat: number | null
   lng: number | null
   radius_km: number
+  days: number
+  teams: boolean // the worker list shows teams only
 }
 export type OnboardDraft = {
   profile: OnboardAnswer['profile']
@@ -33,7 +35,7 @@ function store<T>(key: string, empty: T) {
 }
 
 export const problemDraft = store<ProblemDraft>('rr:problem', {
-  description: '', trade: null, trade_confidence: 0, urgency: 'now', price_range: null, lat: null, lng: null, radius_km: 5,
+  description: '', trade: null, trade_confidence: 0, urgency: 'now', price_range: null, lat: null, lng: null, radius_km: 5, days: 1, teams: false,
 })
 export const onboardDraft = store<OnboardDraft>('rr:onboard', { profile: {}, intro_audio_url: null, lat: null, lng: null })
 

@@ -97,6 +97,7 @@ type OnboardAnswer = {                // AI reading of one spoken answer; nothin
 
 type WorkerCard = {
   id: number; name: string; trade: Trade; area: string | null; years_exp: number | null;
+  team_size: number;                  // the worker plus helpers, 1 to 20; 1 = works alone
   photo_url: string | null; intro_audio_url: string | null;
   is_online: boolean; available: boolean; distance_km: number | null;
   rating_avg: number | null; jobs_done: number; trust_summary: string | null; tags: string[];
@@ -114,7 +115,9 @@ type Problem = { trade: Trade | null; trade_confidence: number; urgency: Urgency
 
 type Job = { id: number; customer: User; worker: WorkerCard; trade: Trade; description: string;
              urgency: Urgency; photo_url: string | null; status: JobStatus;
-             agreed_price: number | null;
+             days: number;                // working days, 1 to 30, fixed when the request is made
+             agreed_price: number | null; // the daily rate when days > 1
+             total_price: number | null;  // agreed_price × days; null until a price is agreed
              start_code: string | null;   // 4 digits, made when an offer is accepted; only the customer gets it, only while confirmed
              brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; filled in by the queue
              created_at: string; completed_at: string | null; reviewed: boolean };
@@ -131,12 +134,12 @@ type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | '
 | POST | `/auth/session` | `{role}` | `{user: User, worker: WorkerCard \| null}` — call once after every Firebase sign-in. Creates the user on first call; `role` is ignored for an existing user |
 | GET | `/me` | — | `{user: User, worker: WorkerCard \| null}` |
 | POST | `/workers/onboard` | multipart `audio`, `field` (`name` \| `trade` \| `area` \| `years_exp`) | `OnboardAnswer` for that one spoken answer (inline AI). Saves nothing; the client merges answers and then calls `PUT /workers/me`, using the `trade` answer's `audio_url` as `intro_audio_url` |
-| PUT | `/workers/me` | `{name, trade, skills, years_exp, area, lat, lng, intro_audio_url}` | `WorkerCard` |
+| PUT | `/workers/me` | `{name, trade, skills, years_exp, area, lat, lng, intro_audio_url, team_size?}` | `WorkerCard`. `team_size` is the worker plus helpers, an integer 1 to 20 (else **400** `team_size must be 1 to 20`); left out or `null` keeps the stored size, 1 for a new profile |
 | PUT | `/workers/me/online` | `{is_online}` | `WorkerCard` |
-| GET | `/workers?trade=&lat=&lng=&radius_km=5` | — | `WorkerCard[]`, available only, nearest first |
+| GET | `/workers?trade=&lat=&lng=&radius_km=5&team=` | — | `WorkerCard[]`, available only, nearest first. `team=1` keeps only teams (`team_size > 1`); `team=0` or none lists everyone; any other value is **400** `team must be 0 or 1` |
 | GET | `/workers/{id}` | — | `WorkerDetail` |
 | POST | `/problems` | multipart: any of `audio`, `photo`, `text` | `Problem` (inline AI) |
-| POST | `/jobs` | `{worker_id, trade, description, urgency, lat, lng, photo_url?}` | `Job` |
+| POST | `/jobs` | `{worker_id, trade, description, urgency, lat, lng, photo_url?, days?}` | `Job`. `days`: working days, an integer 1 to 30, default 1 (else **400** `days must be 1 to 30`). Fixed once the job exists |
 | GET | `/jobs` | — | `Job[]` (mine, newest first) |
 | GET | `/jobs/{id}` | — | `{job: Job, messages: Message[], price_range: PriceRange}` — the trade's usual range, for the fair-price meter on offers |
 | POST | `/jobs/{id}/messages` | JSON `{kind:'text', body}` or `{kind:'offer', offer_price}`; multipart `audio` for voice | `Message` (voice returns at once with `body: null`) |
@@ -146,6 +149,8 @@ type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | '
 | POST | `/jobs/{id}/review` | multipart: `quality`, `punctuality`, `price` (each 1 to 5, all required), optional `audio`, optional `body` | `Review` |
 
 Also `GET /api/healthz` (no auth): `200` with the Postgres and Redis status, `503` when either is down.
+
+**Multi-day jobs and teams:** when `days > 1`, every price in the chat (`offer_price`, `suggested_price`) and `agreed_price` is a daily rate, and `total_price` is `agreed_price × days`. A team (`worker.team_size > 1`) is booked as one unit: one job, one offer, one price for the whole team. `price_range` is built from `agreed_price`, so it is a price for one day of one worker's job.
 
 **Updates:** there is no push channel. Fields filled in by the queue (transcript, `suggested_price`, `body_ur`, `speech_url`, `brief_ur`, `brief_audio_url`) appear on the next `GET /jobs/{id}` or `GET /jobs`.
 

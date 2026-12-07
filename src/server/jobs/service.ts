@@ -34,7 +34,9 @@ export type Job = {
   urgency: string;
   photo_url: string | null;
   status: string;
-  agreed_price: number | null;
+  days: number;
+  agreed_price: number | null; // the daily rate when days > 1
+  total_price: number | null; // agreed_price * days, null until a price is agreed
   start_code: string | null; // only the customer gets it, and only while the job is confirmed
   brief_ur: string | null;
   brief_audio_url: string | null;
@@ -68,6 +70,7 @@ export type CreateInput = {
   lat: number;
   lng: number;
   photo_url: string | null;
+  days: number;
 };
 
 // Hook hands an id to background work (the queue). It must not throw.
@@ -105,6 +108,7 @@ function validate(inp: CreateInput): void {
   const { lat, lng } = inp;
   if (Number.isNaN(lat) || Number.isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) throw badRequest("invalid location");
   if (inp.photo_url !== null && !inp.photo_url.startsWith("/media/photo/")) throw badRequest("invalid photo_url");
+  if (!Number.isInteger(inp.days) || inp.days < 1 || inp.days > 30) throw badRequest("days must be 1 to 30");
 }
 
 const errJobClosed = conflict("job_closed", "this job is closed");
@@ -131,7 +135,7 @@ export class JobsService {
       id: r.id,
       customer: users.get(r.customer_id) ?? { id: r.customer_id, email: null, phone: null, role: "" as User["role"], name: null, photo_url: null },
       worker: cards.get(r.worker_id) ?? {
-        id: r.worker_id, name: "", trade: "", area: null, years_exp: null, photo_url: null, intro_audio_url: null, is_online: false,
+        id: r.worker_id, name: "", trade: "", area: null, years_exp: null, team_size: 1, photo_url: null, intro_audio_url: null, is_online: false,
         available: false, distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null, tags: [],
       },
       trade: r.trade,
@@ -139,7 +143,9 @@ export class JobsService {
       urgency: r.urgency,
       photo_url: r.photo_url,
       status: r.status,
+      days: r.days,
       agreed_price: r.agreed_price,
+      total_price: r.agreed_price === null ? null : r.agreed_price * r.days,
       start_code: viewerId === r.customer_id && r.status === statusConfirmed ? r.start_code : null,
       brief_ur: r.brief_ur,
       brief_audio_url: r.brief_audio_url,
@@ -153,7 +159,8 @@ export class JobsService {
     return (await this.build([r], viewerId))[0];
   }
 
-  // create books a request to a worker (status requested).
+  // create books a request to a worker (status requested). The number of days is set here and
+  // never changes afterwards: no endpoint updates it.
   async create(customerId: number, inp: CreateInput): Promise<Job> {
     validate(inp);
     if (inp.worker_id === customerId) throw badRequest("you cannot book yourself");
@@ -161,9 +168,9 @@ export class JobsService {
     if (!card) throw errNotFound;
     if (!card.available) throw conflict("worker_busy", "this worker is not available right now");
     const { rows } = await this.d.db.query<Row>(
-      `INSERT INTO jobs (customer_id, worker_id, trade, description, urgency, photo_url, lat, lng)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${rowCols}`,
-      [customerId, inp.worker_id, inp.trade, inp.description, inp.urgency, inp.photo_url, inp.lat, inp.lng],
+      `INSERT INTO jobs (customer_id, worker_id, trade, description, urgency, photo_url, lat, lng, days)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${rowCols}`,
+      [customerId, inp.worker_id, inp.trade, inp.description, inp.urgency, inp.photo_url, inp.lat, inp.lng, inp.days],
     );
     const job = await this.buildOne(rows[0], customerId);
     await this.d.onJobCreated?.(rows[0].id);
@@ -267,7 +274,8 @@ export class JobsService {
   }
 
   // priceRange is the typical agreed price for a trade (25th to 75th percentile of completed jobs),
-  // or null with fewer than 3 samples. Cached in Redis under price:<trade>; Redis errors fall back to the DB.
+  // or null with fewer than 3 samples. agreed_price is the daily rate on multi-day jobs, so the
+  // range is a price for one day of work. Cached in Redis under price:<trade>; Redis errors fall back to the DB.
   // ponytail: price range per trade only; per job-type when there is enough data.
   async priceRange(trade: string): Promise<PriceRange | null> {
     const key = "price:" + trade;

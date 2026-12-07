@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Hero } from '../components/Hero'
 import { Icon } from '../components/Icon'
 import { JobAside, Task } from '../components/Task'
-import { Alert, AudioMessage, Badge, FairPriceMeter, JobCard, Keypad, Skeletons, StarRow, StatePanel, Timeline, useRatingLabels } from '../components/ui'
+import { Alert, AudioMessage, Badge, DayPrice, FairPriceMeter, JobCard, Keypad, Skeletons, StarRow, StatePanel, Timeline, useRatingLabels } from '../components/ui'
 import type { Job, Message, PriceRange, RatingParts } from '../contract'
 import { api, isWorkerBusy, type Me } from '../lib/api'
 import { play, toast, useRecorder } from '../lib/audio'
@@ -14,6 +14,14 @@ import { fairPrice } from '../lib/fairprice'
 import { isActive, rupees } from '../lib/trades'
 
 type Loaded = { job: Job; messages: Message[]; price_range: PriceRange }
+
+/** When the worker brings helpers, an offer is one price for all of them. */
+function TeamPriceNote({ job }: { job: Job }) {
+  const t = useT()
+  const n = job.worker.team_size
+  if (n <= 1) return null
+  return <p className="caption muted">{t(`Price for the whole team of ${n}`, `${n} افراد کی پوری ٹیم کی قیمت`)}</p>
+}
 
 /** Loads a job for whoever is signed in, with shared loading and error states. */
 function JobPage({ id, screen, poll, children }: { id: number; screen: string; poll?: number; children: (data: Loaded, me: Me, reload: () => void) => ReactNode }) {
@@ -86,8 +94,9 @@ function Offer({ m, job, me, range, onDone }: { m: Message; job: Job; me: Me; ra
   return (
     <div className="offer">
       <p className="muted">{mine ? t('Your offer', 'آپ کی پیشکش') : worker ? t('Customer’s offer', 'گاہک کی پیشکش') : t(`${first}’s price offer`, `${first} کی قیمت کی پیشکش`)}</p>
-      <p className="price">{rupees(m.offer_price ?? 0)}</p>
-      <FairPriceMeter price={m.offer_price ?? 0} range={range} trade={job.trade} />
+      <DayPrice price={m.offer_price ?? 0} days={job.days} />
+      <TeamPriceNote job={job} />
+      <FairPriceMeter price={m.offer_price ?? 0} range={range} trade={job.trade} days={job.days} team={job.worker.team_size} />
       {m.offer_status === 'pending' && !mine && job.status === 'requested' ? (
         <div className="offer-actions">
           <button className="button" type="button" disabled={busy} onClick={() => answer(true)}><Icon name="Check" />{t('Accept price', 'قیمت منظور')}</button>
@@ -222,16 +231,20 @@ export function MakeOffer({ id }: { id: number }) {
             <div className="section-heading">
               <h1>{t('Offer a price', 'قیمت بتائیں')}</h1>
               {!worker && <p className="muted">{t('Agree on the scope in chat. The other person must accept.', 'کام بات چیت میں طے کریں۔ دوسرے شخص کا منظور کرنا ضروری ہے۔')}</p>}
+              {job.days > 1 && <p className="muted">{t(`This is a ${job.days}-day job. Type the price for one day.`, `یہ ${job.days} دن کا کام ہے۔ ایک دن کی قیمت لکھیں۔`)}</p>}
             </div>
             <section className="card card-soft">
-              <p className="muted">{t('Pakistani rupees', 'روپے')}</p>
-              <p className="price" aria-live="polite">{rupees(Number(value || 0))}</p>
+              <p className="muted">{job.days > 1 ? t('Pakistani rupees per day', 'روپے روزانہ') : t('Pakistani rupees', 'روپے')}</p>
+              <div aria-live="polite"><DayPrice price={Number(value || 0)} days={job.days} /></div>
+              <TeamPriceNote job={job} />
             </section>
             {price_range && (
               <section className="card card-soft fair-offer">
-                <FairPriceMeter price={Number(value || 0)} range={price_range} trade={job.trade} live />
+                <FairPriceMeter price={Number(value || 0)} range={price_range} trade={job.trade} live days={job.days} team={job.worker.team_size} />
                 <button className="button outline full" type="button" onClick={() => setValue(String(fairPrice(price_range)))}>
-                  <Icon name="Banknote" />{t(`Use fair price (${rupees(fairPrice(price_range))})`, `مناسب قیمت لگائیں (${fairPrice(price_range).toLocaleString('en-PK')} روپے)`)}
+                  <Icon name="Banknote" />{job.days > 1
+                    ? t(`Use fair price (${rupees(fairPrice(price_range))} per day)`, `مناسب قیمت لگائیں (${fairPrice(price_range).toLocaleString('en-PK')} روپے روزانہ)`)
+                    : t(`Use fair price (${rupees(fairPrice(price_range))})`, `مناسب قیمت لگائیں (${fairPrice(price_range).toLocaleString('en-PK')} روپے)`)}
                 </button>
               </section>
             )}
@@ -336,7 +349,7 @@ export function JobStatus({ id }: { id: number }) {
           }
         }
         const price = job.agreed_price !== null && (
-          <section className="card card-accent"><p className="muted">{t('Agreed price', 'طے شدہ قیمت')}</p><p className="price">{rupees(job.agreed_price)}</p></section>
+          <section className="card card-accent"><p className="muted">{t('Agreed price', 'طے شدہ قیمت')}</p><DayPrice price={job.agreed_price} days={job.days} /><TeamPriceNote job={job} /></section>
         )
         const chat = <Link className={`button ${worker ? 'outline' : ''} full`} href={`/app/jobs/${id}`}><Icon name="MessageCircle" />{t('Open chat', 'بات کھولیں')}</Link>
         const cancel = isActive(job.status) && (

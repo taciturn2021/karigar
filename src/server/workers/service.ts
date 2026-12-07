@@ -17,6 +17,7 @@ export type WorkerCard = {
   trade: string;
   area: string | null;
   years_exp: number | null;
+  team_size: number; // the worker plus helpers; 1 = works alone
   photo_url: string | null;
   intro_audio_url: string | null;
   is_online: boolean;
@@ -76,6 +77,7 @@ export type ProfileInput = {
   lat: number;
   lng: number;
   intro_audio_url: string | null;
+  team_size: number | null; // null keeps the stored size (1 for a new profile)
 };
 
 // WorkersDeps are injected so this module never imports the other modules (identity only for its type).
@@ -103,6 +105,7 @@ function validate(inp: ProfileInput): void {
   if (skills.length > 20) throw badRequest("at most 20 skills");
   inp.skills = skills;
   if (inp.area !== null) inp.area = inp.area.trim() || null;
+  if (inp.team_size !== null && (inp.team_size < 1 || inp.team_size > 20)) throw badRequest("team_size must be 1 to 20");
 }
 
 // ponytail: haversine in SQL; PostGIS index when workers exceed ~100k.
@@ -150,13 +153,13 @@ export class WorkersService {
   constructor(private readonly d: WorkersDeps) {}
 
   // saveProfile creates or updates the worker's profile. is_online and trust_summary are left
-  // untouched. On an update, empty skills, a missing location (0,0) and a null intro_audio_url
-  // keep the stored values.
+  // untouched. On an update, empty skills, a missing location (0,0), a null intro_audio_url and a
+  // null team_size keep the stored values.
   async saveProfile(userId: number, inp: ProfileInput): Promise<WorkerCard> {
     validate(inp);
     await this.d.db.query(
-      `INSERT INTO worker_profiles (user_id, trade, skills, years_exp, area, lat, lng, intro_audio_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO worker_profiles (user_id, trade, skills, years_exp, area, lat, lng, intro_audio_url, team_size)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::int, 1))
        ON CONFLICT (user_id) DO UPDATE SET
          trade = EXCLUDED.trade, years_exp = EXCLUDED.years_exp, area = EXCLUDED.area,
          -- An edit that leaves these out keeps what is stored: the profile editor sends only name,
@@ -165,8 +168,9 @@ export class WorkersService {
          -- A missing location arrives as 0,0, which is open sea, never a worker.
          lat = CASE WHEN EXCLUDED.lat = 0 AND EXCLUDED.lng = 0 THEN worker_profiles.lat ELSE EXCLUDED.lat END,
          lng = CASE WHEN EXCLUDED.lat = 0 AND EXCLUDED.lng = 0 THEN worker_profiles.lng ELSE EXCLUDED.lng END,
-         intro_audio_url = COALESCE(EXCLUDED.intro_audio_url, worker_profiles.intro_audio_url)`,
-      [userId, inp.trade, inp.skills, inp.years_exp, inp.area, inp.lat, inp.lng, inp.intro_audio_url],
+         intro_audio_url = COALESCE(EXCLUDED.intro_audio_url, worker_profiles.intro_audio_url),
+         team_size = CASE WHEN $9::int IS NULL THEN worker_profiles.team_size ELSE EXCLUDED.team_size END`,
+      [userId, inp.trade, inp.skills, inp.years_exp, inp.area, inp.lat, inp.lng, inp.intro_audio_url, inp.team_size],
     );
     await this.d.users.setName(userId, inp.name);
     return this.mustCard(userId);
@@ -201,7 +205,7 @@ export class WorkersService {
   private async queryCards(table: string, from: LatLng | null, where: string, args: unknown[], order: string, limit: number): Promise<WorkerCard[]> {
     // $1/$2 must always be referenced, or Postgres cannot infer their types when from is null.
     const dist = `CASE WHEN $1::float8 IS NULL OR $2::float8 IS NULL THEN NULL ELSE ${haversine} END`;
-    let q = `SELECT w.user_id AS id, w.trade, w.area, w.years_exp, w.photo_url, w.intro_audio_url, w.is_online,
+    let q = `SELECT w.user_id AS id, w.trade, w.area, w.years_exp, w.team_size, w.photo_url, w.intro_audio_url, w.is_online,
       EXISTS (SELECT 1 FROM available_workers a WHERE a.user_id = w.user_id) AS available,
       w.trust_summary, ${dist} AS distance_km
       FROM ${table} w WHERE ${where} ORDER BY ${order}`;
@@ -225,6 +229,7 @@ export class WorkersService {
         trade: r.trade,
         area: r.area,
         years_exp: r.years_exp,
+        team_size: r.team_size,
         photo_url: r.photo_url ?? b?.photo_url ?? null,
         intro_audio_url: r.intro_audio_url,
         is_online: r.is_online,
@@ -239,9 +244,11 @@ export class WorkersService {
   }
 
   // search returns available workers (view available_workers only; never cached), nearest first.
-  async search(trade: string, from: LatLng | null, radiusKm: number): Promise<WorkerCard[]> {
+  // teamsOnly keeps workers who come with helpers (team_size > 1).
+  async search(trade: string, from: LatLng | null, radiusKm: number, teamsOnly = false): Promise<WorkerCard[]> {
     if (trade !== "" && !validTrade(trade)) throw badRequest("invalid trade");
     let where = "($3 = '' OR w.trade = $3)";
+    if (teamsOnly) where += " AND w.team_size > 1";
     let order = "w.user_id";
     const args: unknown[] = [trade];
     if (from) {

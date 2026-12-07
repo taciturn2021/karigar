@@ -25,7 +25,8 @@ export type Row = {
   lat: number;
   lng: number;
   status: string;
-  agreed_price: number | null;
+  days: number;
+  agreed_price: number | null; // per day when days > 1
   start_code: string | null;
   brief_ur: string | null;
   brief_audio_url: string | null;
@@ -34,7 +35,7 @@ export type Row = {
 };
 
 export const rowCols = `id, customer_id, worker_id, trade, description, urgency, photo_url, lat, lng,
-  status, agreed_price, start_code, brief_ur, brief_audio_url, created_at, completed_at`;
+  status, days, agreed_price, start_code, brief_ur, brief_audio_url, created_at, completed_at`;
 
 // isParty reports whether userId is the job's customer or worker.
 export const isParty = (j: Row, userId: number) => userId === j.customer_id || userId === j.worker_id;

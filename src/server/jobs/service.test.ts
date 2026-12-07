@@ -15,7 +15,7 @@ import { acceptHandler, createHandler, getHandler, listHandler, postMessageHandl
 import { JobsService, type CreateInput, type Job, type JobsDeps, type Message } from "./service";
 
 const card = (id: number, available: boolean): WorkerCard => ({
-  id, name: "", trade: "plumber", area: null, years_exp: null, photo_url: null, intro_audio_url: null, is_online: available,
+  id, name: "", trade: "plumber", area: null, years_exp: null, team_size: 1, photo_url: null, intro_audio_url: null, is_online: available,
   available, distance_km: null, rating_avg: null, jobs_done: 0, trust_summary: null, tags: [],
 });
 
@@ -85,7 +85,7 @@ async function newEnv(mod: Partial<JobsDeps> = {}) {
   return { db, svc, calls, mediaDir, setCard, worker, customer, req };
 }
 
-const validInput = (worker: number): CreateInput => ({ worker_id: worker, trade: "plumber", description: "leaking tap", urgency: "now", lat: 33.7, lng: 73.0, photo_url: null });
+const validInput = (worker: number): CreateInput => ({ worker_id: worker, trade: "plumber", description: "leaking tap", urgency: "now", lat: 33.7, lng: 73.0, photo_url: null, days: 1 });
 const jp = (id: number, suffix = "") => `/api/jobs/${id}${suffix}`;
 
 describe("create", () => {
@@ -96,9 +96,10 @@ describe("create", () => {
     const job = await e.svc.create(c, validInput(w));
     expect(job).toMatchObject({ status: statusRequested, customer: { id: c, role: "customer" }, worker: { id: w, trade: "plumber" }, reviewed: false });
     expect(Object.keys(job)).toEqual([
-      "id", "customer", "worker", "trade", "description", "urgency", "photo_url", "status", "agreed_price", "start_code",
+      "id", "customer", "worker", "trade", "description", "urgency", "photo_url", "status", "days", "agreed_price", "total_price", "start_code",
       "brief_ur", "brief_audio_url", "created_at", "completed_at", "reviewed",
     ]);
+    expect(job).toMatchObject({ days: 1, agreed_price: null, total_price: null });
     expect(job.created_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     expect(e.calls.created).toEqual([job.id]);
   });
@@ -117,6 +118,10 @@ describe("create", () => {
       ["bad lng", { lng: -181 }, "bad_request"],
       ["bad photo", { photo_url: "http://evil/x.jpg" }, "bad_request"],
       ["self booking", { worker_id: c }, "bad_request"],
+      ["30 days", { days: 30 }, ""],
+      ["0 days", { days: 0 }, "bad_request"],
+      ["31 days", { days: 31 }, "bad_request"],
+      ["half a day", { days: 1.5 }, "bad_request"],
     ];
     for (const [name, mod, want] of cases) {
       expect(await code(e.svc.create(c, { ...validInput(w), ...mod })), name).toBe(want);
@@ -145,9 +150,32 @@ describe("create", () => {
     expect(res.body.status).toBe(statusRequested);
     expect(await e.req("POST", "/api/jobs", c, "customer", "{")).toMatchObject({ status: 400, body: { error: "bad_request", message: "invalid JSON body" } });
     // Wrong JSON types are "invalid JSON body".
-    for (const b of [{ ...validInput(w), worker_id: "5" }, { ...validInput(w), worker_id: 1.5 }, { ...validInput(w), lat: "33" }, { ...validInput(w), photo_url: 5 }]) {
+    for (const b of [{ ...validInput(w), worker_id: "5" }, { ...validInput(w), worker_id: 1.5 }, { ...validInput(w), lat: "33" }, { ...validInput(w), photo_url: 5 }, { ...validInput(w), days: "3" }]) {
       expect((await e.req("POST", "/api/jobs", c, "customer", b)).body.message).toBe("invalid JSON body");
     }
+    // days is optional (one day) and checked when given.
+    const noDays: Partial<CreateInput> = validInput(w);
+    delete noDays.days;
+    expect((await e.req("POST", "/api/jobs", c, "customer", noDays)).body.days).toBe(1);
+    expect((await e.req("POST", "/api/jobs", c, "customer", { ...noDays, days: 31 })).body).toEqual({ error: "bad_request", message: "days must be 1 to 30" });
+  });
+
+  // A multi-day job: the offer is a daily rate, the total is rate × days, and days never change.
+  it("days and total price", async () => {
+    const e = await newEnv();
+    const c = await e.customer();
+    const w = await e.worker();
+    const created = await e.req("POST", "/api/jobs", c, "customer", { ...validInput(w), days: 3 });
+    expect(created.body).toMatchObject({ days: 3, agreed_price: null, total_price: null });
+    const id: number = created.body.id;
+    const offer = await e.req("POST", jp(id, "/messages"), w, "worker", { kind: "offer", offer_price: 1500 });
+    const accepted = await e.req("POST", jp(id, `/offers/${offer.body.id}/accept`), c, "customer");
+    expect(accepted.body).toMatchObject({ status: "confirmed", days: 3, agreed_price: 1500, total_price: 4500 });
+    const startCode = (await e.svc.get(id, c)).job.start_code;
+    await e.svc.setJobStatus(id, w, "in_progress", startCode);
+    const done = await e.svc.setJobStatus(id, w, "completed");
+    expect(done).toMatchObject({ days: 3, agreed_price: 1500, total_price: 4500 });
+    expect((await e.svc.list(w))[0]).toMatchObject({ days: 3, total_price: 4500 });
   });
 });
 
