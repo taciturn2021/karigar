@@ -1,22 +1,39 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { User } from '../contract'
 import { signOut as firebaseSignOut } from 'firebase/auth'
 import { api, type Me } from './api'
+import { HINT_COOKIE, writeCookie } from './cookies'
 import { auth, DEV, setDevUser } from './firebase'
 import { navigate } from './router'
 
 // Signed-in user, kept for the tab so a reload does not sign out. Read on first use in the browser.
 const KEY = 'rr:me'
 let me: Me | null | undefined
-const current = () => (me === undefined ? (me = (() => { try { return JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Me | null } catch { return null } })()) : me)
+// The hint cookie follows the stored user: set with it, cleared when it is gone (see HINT_COOKIE).
+const hint = (on: boolean) => writeCookie(HINT_COOKIE, '1', on ? undefined : 0)
+const current = () => {
+  if (me !== undefined) return me
+  me = (() => { try { return JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Me | null } catch { return null } })()
+  hint(!!me)
+  return me
+}
 const listeners = new Set<() => void>()
 function set(next: Me | null) {
   me = next
   try { sessionStorage.setItem(KEY, JSON.stringify(next)) } catch { /* private mode: memory only */ }
+  hint(!!next)
   listeners.forEach((l) => l())
 }
 
+/** The signed-in user. The server and the first browser render see nobody; the stored user follows right after. */
 export const useMe = () => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), current, () => null)
+
+/** False on the server and in the first browser render, true from then on. */
+export const useHydrated = () => useSyncExternalStore(noop, () => true, () => false)
+const noop = () => () => {}
+
+/** True when the request carried the signed-in hint cookie. Never proof of sign-in: only decides what to draw first. */
+export const ServerHint = createContext(false)
 export const setMe = set
 /** The API answered 401 (the root client component listens for it): the stored user is no longer signed in. */
 export const onSignedOut = () => { if (current()) set(null) }

@@ -1,4 +1,5 @@
 'use client'
+import { BrowserOnly } from '@/components/ClientRoot'
 import { Shell } from '@/components/Shell'
 import { Task } from '@/components/Task'
 import { StatePanel } from '@/components/ui'
@@ -7,13 +8,23 @@ import { Link, Redirect, useLocation } from '@/lib/router'
 import { appRedirect, NOT_FOUND } from '@/lib/routes'
 import { useMe } from '@/lib/session'
 
-/** Unknown addresses, and app addresses whose id is not a number. App addresses still need sign-in first. */
+/**
+ * Unknown addresses, and app addresses whose id is not a number. App addresses still need sign-in first,
+ * which only the browser knows, so those are drawn in the browser only.
+ */
 export default function NotFound() {
+  const { path } = useLocation()
+  return path === '/app' || path.startsWith('/app/') ? <BrowserOnly><AppNotFound /></BrowserOnly> : <Page />
+}
+
+function AppNotFound() {
   const { path, query } = useLocation()
-  const me = useMe()
+  const to = appRedirect(useMe(), path, query)
+  return to ? <Redirect to={to} /> : <Page />
+}
+
+function Page() {
   const lang = useLang()
-  const to = path === '/app' || path.startsWith('/app/') ? appRedirect(me, path, query) : null
-  if (to) return <Redirect to={to} />
   return (
     <Shell>
       <Task screen="not-found" wide>

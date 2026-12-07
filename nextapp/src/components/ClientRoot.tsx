@@ -2,39 +2,52 @@
 import { usePathname, useRouter } from 'next/navigation'
 import { Suspense, use, useEffect, type ReactNode } from 'react'
 import { browser } from 'react-dom'
+import type { Choice } from '../lib/cookies'
 import { announceError } from '../lib/errors'
-import { useLang } from '../lib/i18n'
+import { ServerChoice, useLang } from '../lib/i18n'
 import { setRouter } from '../lib/router'
 import { pageTitle } from '../lib/routes'
-import { onSignedOut } from '../lib/session'
+import { onSignedOut, ServerHint } from '../lib/session'
 
 /**
- * Every page depends on what this browser tab holds (the signed-in user, the language choice, drafts),
- * so pages render in the browser only; the server sends the empty frame.
+ * The public pages render on the server too, in the language the request's cookies ask for; the first
+ * browser render starts from the same values. Pages that need the signed-in user, the microphone,
+ * location or drafts wrap themselves in BrowserOnly.
  */
-export function ClientRoot({ children }: { children: ReactNode }) {
-  return <><PageTitle /><Suspense fallback={null}><InBrowser>{children}</InBrowser></Suspense></>
+export function ClientRoot({ choice, hint, children }: { choice: Choice; hint: boolean; children: ReactNode }) {
+  return (
+    <ServerChoice value={choice}>
+      <ServerHint value={hint}>
+        <Root>{children}</Root>
+      </ServerHint>
+    </ServerChoice>
+  )
 }
 
-/**
- * The page title says where the visitor is, in their language. The server writes it in the default
- * language (nobody is signed in there); in the browser it follows the stored choice.
- */
-function PageTitle() {
-  return <title>{`${pageTitle(usePathname(), useLang())} · Roshan Rozgar`}</title>
-}
-
-function InBrowser({ children }: { children: ReactNode }) {
-  use(browser('Pages read the signed-in user and the language choice from browser storage.'))
-  setRouter(useRouter())
+function Root({ children }: { children: ReactNode }) {
+  const router = useRouter()
+  // `navigate` works from event handlers and effects; it is never called on the server.
+  if (typeof window !== 'undefined') setRouter(router)
   const lang = useLang()
-  // The whole page follows the chosen language: Urdu reads right to left.
-  useEffect(() => { document.documentElement.lang = lang; document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr' }, [lang])
+  const path = usePathname()
+  // The server sets lang and dir for the first page; after that they follow the switch and the signed-in user's role.
+  useEffect(() => { document.documentElement.lang = lang; document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr' }, [lang, path])
   // A failed action shows its reason as a short message; a 401 means the stored user is signed out.
   useEffect(() => {
     window.addEventListener('rr:error', announceError)
     window.addEventListener('rr:signed-out', onSignedOut)
     return () => { window.removeEventListener('rr:error', announceError); window.removeEventListener('rr:signed-out', onSignedOut) }
   }, [])
+  // The page title says where the visitor is, in their language.
+  return <><title>{`${pageTitle(path, lang)} · Roshan Rozgar`}</title>{children}</>
+}
+
+/** Renders its content in the browser only; the server sends nothing in its place. */
+export function BrowserOnly({ children }: { children: ReactNode }) {
+  return <Suspense fallback={null}><InBrowser>{children}</InBrowser></Suspense>
+}
+
+function InBrowser({ children }: { children: ReactNode }) {
+  use(browser('Reads the signed-in user, the microphone, location or drafts from the browser.'))
   return children
 }

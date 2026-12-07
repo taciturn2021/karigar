@@ -69,3 +69,7 @@ export async function phoneSignIn(page: Page) {
   await page.locator('input[autocomplete=one-time-code]').fill('123456')
   await page.locator('form button[type=submit]').first().click()
 }
+
+/** The language cookies for every kind of visitor, as the header switch writes them. */
+export const langCookies = (lang: string, url: string, kinds = ['guest', 'customer', 'worker']) =>
+  kinds.map((who) => ({ name: `lang_${who}`, value: lang, url }))

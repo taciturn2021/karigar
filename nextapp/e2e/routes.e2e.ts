@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { call, DESKTOP, G10, overflow, PHONE, prepare, token, watch } from './support'
+import { call, DESKTOP, G10, langCookies, overflow, PHONE, prepare, token, watch } from './support'
 
 // Every address in both languages at phone and desktop size: it renders, with no console errors
 // (hydration warnings included), no failed requests from this site and no horizontal overflow.
@@ -42,11 +42,11 @@ for (const [size, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
       const failures: string[] = []
       for (const [path, who] of routes()) {
         const ctx = await browser.newContext({ viewport })
-        // The tab's signed-in user and the language choice, as the sign-in page and the switch store them.
-        await ctx.addInitScript(({ lang, me, tok }) => {
-          for (const who of ['guest', 'customer', 'worker']) localStorage.setItem(`rr:lang:${who}`, lang)
+        // The language choice and the tab's signed-in user, as the switch and the sign-in page store them.
+        await ctx.addCookies(langCookies(lang, origin))
+        await ctx.addInitScript(({ me, tok }) => {
           if (me) { sessionStorage.setItem('rr:me', me); sessionStorage.setItem('rr:dev', tok) }
-        }, { lang, me: who === 'guest' ? null : JSON.stringify(sessions[who]), tok: who === 'guest' ? '' : token(who) })
+        }, { me: who === 'guest' ? null : JSON.stringify(sessions[who]), tok: who === 'guest' ? '' : token(who) })
         const page = await ctx.newPage()
         const problems = watch(page, origin)
         const res = await page.goto(path)

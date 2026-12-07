@@ -275,7 +275,7 @@ html[lang=ur] .sp :is(p,strong,small,a,li){line-height:2}
 html[lang=ur] .sp-mono,html[lang=ur] .sp-tag,html[lang=ur] .sp-stat{font-size:14px}
 
 /* things rise into place the first time they are scrolled to */
-.sp [data-reveal]{opacity:0;transform:translateY(22px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.js .sp [data-reveal]{opacity:0;transform:translateY(22px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
 .sp [data-reveal].in{opacity:1;transform:none}
 @keyframes sp-float{from{transform:translateY(-6px)}to{transform:translateY(6px)}}
 @keyframes sp-pulse{0%{box-shadow:0 0 0 0 rgb(21 128 61 / .45)}100%{box-shadow:0 0 0 22px rgb(21 128 61 / 0)}}
@@ -325,9 +325,9 @@ html[lang=ur] .sp .sp-btn{font:600 17px/2 var(--font-urdu);letter-spacing:0}
 .sp-trade small{font-size:12px;color:var(--muted-foreground)}
 
 .sp-dark{position:relative;margin:24px 12px;padding:120px 22px;border-radius:24px;background:var(--sp-ink);overflow:hidden}
-.sp-statement{position:relative;margin:0 auto;max-width:21ch;text-align:center;font:600 clamp(30px,5.4vw,56px)/1.15 var(--font-sans);letter-spacing:-.02em}
+.sp-statement{position:relative;margin:0 auto;color:#fff;max-width:21ch;text-align:center;font:600 clamp(30px,5.4vw,56px)/1.15 var(--font-sans);letter-spacing:-.02em}
 html[lang=ur] .sp .sp-statement{line-height:1.9}
-.sp-statement span{color:rgb(255 255 255 / .2);transition:color .35s var(--ease)}
+.js .sp-statement span{color:rgb(255 255 255 / .2);transition:color .35s var(--ease)}
 .sp-statement span.lit{color:#fff}
 .sp-statement span.hi.lit{color:var(--sp-lime)}
 .sp-chips{position:absolute;inset:0;opacity:.55}
@@ -393,7 +393,7 @@ html[lang=ur] .sp .sp-statement{line-height:1.9}
   .sp-steps ol{gap:56px}
 }
 @media(prefers-reduced-motion:reduce){
-  .sp [data-reveal]{opacity:1;transform:none;transition:none}
+  .js .sp [data-reveal]{opacity:1;transform:none;transition:none}
   .sp-card.float,.sp-chip,.sp-mic{animation:none}
 }
 

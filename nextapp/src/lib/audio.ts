@@ -20,7 +20,7 @@ export function toast(text: string) {
   clearTimeout(timer)
   timer = setTimeout(() => { toastText = null; listeners.forEach((l) => l()) }, 6000)
 }
-export const useToast = () => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => toastText)
+export const useToast = () => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => toastText, () => null)
 
 /** 16 kHz mono 16-bit WAV. The main speech-to-text model does not take the browser's own webm recordings. */
 export async function toWav(clip: Blob): Promise<File> {

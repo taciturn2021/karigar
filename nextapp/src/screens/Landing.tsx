@@ -7,7 +7,7 @@ import { TRADE_KEYS, TRADES } from '../lib/trades'
 
 type Pair = [string, string] // [English, Urdu]
 
-/** Elements marked data-reveal fade and rise into place the first time they scroll into view. */
+/** Elements marked data-reveal fade and rise into place the first time they scroll into view (hidden only while script runs: .js in app.css). */
 function useReveal() {
   useEffect(() => {
     const els = document.querySelectorAll<HTMLElement>('.sp [data-reveal]')
@@ -19,13 +19,13 @@ function useReveal() {
   }, [])
 }
 
-/** A number that counts up once, when it first comes into view. */
+/** A number that counts up once, when it first comes into view. The server draws the final number, so it reads right without script. */
 function Count({ to }: { to: number }) {
   const ref = useRef<HTMLSpanElement>(null)
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const [n, setN] = useState(still ? to : 0)
+  const [n, setN] = useState(to)
   useEffect(() => {
-    if (still) return
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    setN(0)
     let timer: ReturnType<typeof setInterval> | undefined
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return
@@ -39,7 +39,7 @@ function Count({ to }: { to: number }) {
     })
     if (ref.current) io.observe(ref.current)
     return () => { io.disconnect(); clearInterval(timer) }
-  }, [to, still])
+  }, [to])
   return <span ref={ref} className="digits">{n}</span>
 }
 

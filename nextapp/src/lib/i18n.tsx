@@ -1,26 +1,23 @@
-import { useSyncExternalStore } from 'react'
+import { createContext, useContext, useSyncExternalStore } from 'react'
 import { usePathname } from 'next/navigation'
+import { asLang, langFor, LANG_COOKIE, readCookie, whoAt, writeCookie, type Choice, type Lang, type Who } from './cookies'
 import { useMe } from './session'
 
 // English / Urdu. Every screen text is written as t('English', 'اردو').
-export type Lang = 'en' | 'ur'
+export type { Lang }
 
-// The choice is kept per kind of visitor, so a worker switching to English (or a customer to Urdu)
-// never changes what the other sees on the same device. Defaults: workers Urdu, everyone else English.
-type Who = 'worker' | 'customer' | 'guest'
-const key = (who: Who) => `rr:lang:${who}`
-const stored = (who: Who): Lang | null => {
-  try { const v = localStorage.getItem(key(who)); return v === 'en' || v === 'ur' ? v : null } catch { return null }
-}
+// The choice is kept in cookies, one per kind of visitor, so the server can draw the public pages in it.
 const listeners = new Set<() => void>()
 // Read on first use in the browser.
-let chosen: Record<Who, Lang | null> | undefined
-const all = () => (chosen ??= { worker: stored('worker'), customer: stored('customer'), guest: stored('guest') })
-const none: Record<Who, Lang | null> = { worker: null, customer: null, guest: null }
+let chosen: Choice | undefined
+const all = () => (chosen ??= { worker: asLang(readCookie(LANG_COOKIE.worker)), customer: asLang(readCookie(LANG_COOKIE.customer)), guest: asLang(readCookie(LANG_COOKIE.guest)) })
+
+/** The choices as the server read them from the request; the first browser render uses the same, so both draw the same page. */
+export const ServerChoice = createContext<Choice>({ worker: null, customer: null, guest: null })
 
 function setLang(who: Who, lang: Lang) {
   chosen = { ...all(), [who]: lang }
-  try { localStorage.setItem(key(who), lang) } catch { /* private mode: kept for this visit only */ }
+  writeCookie(LANG_COOKIE[who], lang, 60 * 60 * 24 * 400)
   listeners.forEach((l) => l())
 }
 
@@ -28,14 +25,14 @@ function setLang(who: Who, lang: Lang) {
 function useWho(): Who {
   const me = useMe()
   const path = usePathname()
-  return me?.user.role ?? (path.startsWith('/worker') ? 'worker' : 'guest')
+  return me?.user.role ?? whoAt(path)
 }
 
 /** The visitor's own choice for their role; until they choose, workers get Urdu and customers and guests English. */
 export function useLang(): Lang {
-  const choice = useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), all, () => none)
-  const who = useWho()
-  return choice[who] ?? (who === 'worker' ? 'ur' : 'en')
+  const server = useContext(ServerChoice)
+  const choice = useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), all, () => server)
+  return langFor(choice, useWho())
 }
 
 /** const t = useT(); t('Sign in', 'سائن اِن'). Call it at the top of the component, before any early return. */

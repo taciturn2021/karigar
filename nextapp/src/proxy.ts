@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { PATH_HEADER } from "./lib/cookies";
 import { config as appConfig } from "./server/platform/config";
 
 // CORS, ported from the Go platform.CORS: the origins in CORS_ORIGINS exactly, plus any
@@ -18,6 +19,13 @@ function allowed(origin: string, list: string[]): boolean {
 }
 
 export function proxy(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  if (!/^\/(api|media)(\/|$)/.test(path)) {
+    // Pages: tell the root layout the address, so <html lang dir> can follow the worker pages' Urdu default.
+    const headers = new Headers(req.headers);
+    headers.set(PATH_HEADER, path);
+    return NextResponse.next({ request: { headers } });
+  }
   const origin = req.headers.get("origin") ?? "";
   if (!allowed(origin, appConfig().corsOrigins)) return NextResponse.next();
   const headers = {
@@ -31,4 +39,4 @@ export function proxy(req: NextRequest) {
   return NextResponse.next({ headers });
 }
 
-export const config = { matcher: ["/api/:path*", "/media/:path*"] };
+export const config = { matcher: ["/api/:path*", "/media/:path*", "/((?!_next/|api/|media/).*)"] };
