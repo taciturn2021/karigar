@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+.next
+media
+private
+docs
+e2e
+db
+*.tsbuildinfo
+.env*
+test-results
+playwright-report

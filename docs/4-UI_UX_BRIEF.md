@@ -1,6 +1,6 @@
-# 4. UI/UX Design Brief — Roshan Rozgar
+# 4. UI/UX Design Brief — Karigar
 
-Part of the six planning documents in `docs/`. Give all six to your AI coding assistant before asking it to build.
+Part of the five project documents in `docs/`.
 
 ## Principles
 
@@ -63,7 +63,7 @@ Part of the six planning documents in `docs/`. Give all six to your AI coding as
 9. **Job chat:** status bar on top; bubbles in the middle; bottom bar = mic button, "Rs" button (opens number pad for an offer), and for the customer a text field. Draw two versions: customer view (text and transcripts) and worker view (play button on every received bubble).
 10. **Complete + review:** worker sees one wide `go` "done" button. Customer sees five large stars and a mic button, then a thank-you state.
 
-## Urdu audio prompts to record (`web/public/audio/`)
+## Urdu audio prompts (`public/audio/`)
 
 Have a native speaker check the wording before recording.
 

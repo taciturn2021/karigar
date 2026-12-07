@@ -1,7 +1,10 @@
 .env
 node_modules/
-dist/
 media/
+# CNIC card photos (PRIVATE_DIR)
+/private/
+# media/ above is for uploaded files; this folder is the /media route.
+!/src/app/media/
 .DS_Store
 .env.*
 !.env.example
@@ -13,6 +16,28 @@ DEV_ACCESS.md
 /.playwright-mcp/
 CLAUDE.md
 _archive
-# Local notes and tooling, not needed for integration
+# Local notes and tooling
 progress.md
 .claude/
+
+# Next.js build output
+/.next/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+# Written by next dev
+/AGENTS.md
+
+# Tests
+/coverage
+/test-results/
+/playwright-report/
+
+# Misc
+*.pem
+.vercel
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
