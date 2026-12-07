@@ -1,6 +1,6 @@
 # The Next.js stack (migration target), separate from docker-compose.yml:
 #   docker compose -f docker-compose.next.yml up --build      -> app http://localhost:3000
-# app serves the API; worker is the same image with RUN_WORKER=1 and runs the queued AI tasks.
+# app serves the site and the API; worker is the same image with RUN_WORKER=1 and runs the queued AI tasks.
 # Both read AI_GATEWAY_API_KEY and the model names from .env and share the media volume (the worker
 # reads uploaded audio and writes generated speech).
 # Own project name, so containers, network and volumes never clash with the Go stack.
@@ -33,7 +33,16 @@ services:
       retries: 30
 
   app:
-    build: ./nextapp
+    build: &build
+      context: ./nextapp
+      # Read at build time and written into the page code: from the shell, else from .env.
+      # NEXT_PUBLIC_DEV_AUTH=<name> makes the sign-in pages use dev tokens (needs AUTH_DEV=1 on the server).
+      args:
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+        NEXT_PUBLIC_DEV_AUTH: ${NEXT_PUBLIC_DEV_AUTH:-}
     image: roshan-next
     env_file:
       - path: .env
@@ -55,7 +64,7 @@ services:
         condition: service_healthy
 
   worker:
-    build: ./nextapp
+    build: *build
     image: roshan-next
     env_file:
       - path: .env

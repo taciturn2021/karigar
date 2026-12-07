@@ -42,3 +42,7 @@ next-env.d.ts
 
 # The repo-root .gitignore ignores media/ (uploaded files); this folder is the /media route, not uploads.
 !/src/app/media/
+
+# Playwright
+/test-results/
+/playwright-report/
