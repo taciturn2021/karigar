@@ -77,8 +77,8 @@ describe("CNIC helpers", () => {
 
 async function newEnv(opts: { key?: string | null; inMedia?: boolean } = {}) {
   const db = await testDb();
-  const mediaDir = mkdtempSync(path.join(tmpdir(), "rr-media-"));
-  const privateDir = opts.inMedia ? path.join(mediaDir, "private") : mkdtempSync(path.join(tmpdir(), "rr-private-"));
+  const mediaDir = mkdtempSync(path.join(tmpdir(), "karigar-media-"));
+  const privateDir = opts.inMedia ? path.join(mediaDir, "private") : mkdtempSync(path.join(tmpdir(), "karigar-private-"));
   const k = opts.key === undefined ? key : opts.key;
   const workers = new Set<number>();
   const svc = new VerificationService({

@@ -1,4 +1,4 @@
-# 2. Technical Requirements — Roshan Rozgar
+# 2. Technical Requirements — Karigar
 
 Part of the five project documents in `docs/`.
 

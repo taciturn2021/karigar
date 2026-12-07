@@ -33,8 +33,8 @@ const read = <T>(store: () => Storage, key: string): T | undefined => {
   try { const raw = store().getItem(key); return raw === null ? undefined : (JSON.parse(raw) as T) } catch { return undefined }
 }
 const write = (store: () => Storage, key: string, v: unknown) => { try { store().setItem(key, JSON.stringify(v)) } catch { /* memory only */ } }
-const contactKey = (uid: number) => `rr:contact:${uid}`
-const jobKey = (id: number) => `rr:sos-job:${id}`
+const contactKey = (uid: number) => `karigar:contact:${uid}`
+const jobKey = (id: number) => `karigar:sos-job:${id}`
 
 export const rememberedContact = (uid: number) => read<EmergencyContact | null>(() => localStorage, contactKey(uid))
 export const rememberContact = (uid: number, c: EmergencyContact | null) => write(() => localStorage, contactKey(uid), c)

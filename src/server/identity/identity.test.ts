@@ -302,7 +302,7 @@ describe("devVerifier", () => {
 });
 
 describe("verifierFromConfig", () => {
-  const pid = "hackathon-10-d0db1";
+  const pid = "demo-project";
   it("dev tokens only with AUTH_DEV=1", async () => {
     expect(verifierFromConfig({ firebaseProjectId: "", googleCredentials: "", authDev: false })).toBeNull();
     const devOnly = verifierFromConfig({ firebaseProjectId: "", googleCredentials: "", authDev: true })!;

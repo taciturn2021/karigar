@@ -4,17 +4,17 @@ import { config } from "./config";
 // BIGINT (ids, counts) comes back as a JS number. Ids stay far below 2^53.
 pg.types.setTypeParser(pg.types.builtins.INT8, Number);
 
-const g = globalThis as unknown as { __rrPool?: pg.Pool };
+const g = globalThis as unknown as { __karigarPool?: pg.Pool };
 
 // db is the process-wide Postgres pool, created on first use. It is kept on globalThis so
 // Next.js dev hot reloads reuse it instead of opening a new pool per reload.
 export function db(): pg.Pool {
-  if (!g.__rrPool) {
-    g.__rrPool = new pg.Pool({ connectionString: config().databaseUrl, connectionTimeoutMillis: 5000 });
+  if (!g.__karigarPool) {
+    g.__karigarPool = new pg.Pool({ connectionString: config().databaseUrl, connectionTimeoutMillis: 5000 });
     // An idle client losing its connection must not crash the process.
-    g.__rrPool.on("error", (err) => console.error("postgres pool:", err.message));
+    g.__karigarPool.on("error", (err) => console.error("postgres pool:", err.message));
   }
-  return g.__rrPool;
+  return g.__karigarPool;
 }
 
 // withTx runs fn inside BEGIN ... COMMIT on one pooled client, like pgx.BeginFunc: any error from

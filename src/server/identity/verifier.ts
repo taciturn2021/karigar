@@ -13,7 +13,7 @@ export type Verifier = (idToken: string) => Promise<Token>;
 export function firebaseVerifier(projectId: string, credsFile = ""): Verifier {
   if (!projectId) throw new Error("FIREBASE_PROJECT_ID is not set");
   // One named app per project, reused across dev hot reloads.
-  const name = `rr-${projectId}`;
+  const name = `karigar-${projectId}`;
   const app =
     getApps().find((a) => a.name === name) ??
     initializeApp({ projectId, ...(credsFile ? { credential: cert(credsFile) } : {}) }, name);

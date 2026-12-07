@@ -7,7 +7,7 @@ import { auth, DEV, setDevUser } from './firebase'
 import { navigate } from './router'
 
 // Signed-in user, kept for the tab so a reload does not sign out. Read on first use in the browser.
-const KEY = 'rr:me'
+const KEY = 'karigar:me'
 let me: Me | null | undefined
 // The hint cookie follows the stored user: set with it, cleared when it is gone (see HINT_COOKIE).
 const hint = (on: boolean) => writeCookie(HINT_COOKIE, '1', on ? undefined : 0)

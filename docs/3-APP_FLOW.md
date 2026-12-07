@@ -1,4 +1,4 @@
-# 3. App Flow — Roshan Rozgar
+# 3. App Flow — Karigar
 
 Part of the five project documents in `docs/`.
 

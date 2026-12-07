@@ -55,7 +55,7 @@ for (const [size, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
         // The language choice and the tab's signed-in user, as the switch and the sign-in page store them.
         await ctx.addCookies(langCookies(lang, origin))
         await ctx.addInitScript(({ me, tok }) => {
-          if (me) { sessionStorage.setItem('rr:me', me); sessionStorage.setItem('rr:dev', tok) }
+          if (me) { sessionStorage.setItem('karigar:me', me); sessionStorage.setItem('karigar:dev', tok) }
         }, { me: who === 'guest' ? null : JSON.stringify(sessions[who]), tok: who === 'guest' ? '' : token(who) })
         const page = await ctx.newPage()
         const problems = watch(page, origin)

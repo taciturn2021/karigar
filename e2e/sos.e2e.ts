@@ -121,7 +121,7 @@ test('SOS question and panel fit every size, both languages, both parties', asyn
       for (const who of ['customer', 'worker'] as const) {
         const ctx = await browser.newContext({ viewport: { width, height: width > 400 ? DESKTOP.height : PHONE.height } })
         await ctx.addCookies(langCookies(lang, origin))
-        await ctx.addInitScript(({ me, tok }) => { sessionStorage.setItem('rr:me', me); sessionStorage.setItem('rr:dev', tok) }, { me: JSON.stringify(sessions[who]), tok: token(who) })
+        await ctx.addInitScript(({ me, tok }) => { sessionStorage.setItem('karigar:me', me); sessionStorage.setItem('karigar:dev', tok) }, { me: JSON.stringify(sessions[who]), tok: token(who) })
         const page = await ctx.newPage()
         await page.route(sosRoute, (r) => r.abort())
         await page.goto(`/app/jobs/${id}/status`)

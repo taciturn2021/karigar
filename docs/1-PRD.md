@@ -1,4 +1,4 @@
-# 1. Product Requirements — Roshan Rozgar
+# 1. Product Requirements — Karigar
 
 Part of the five project documents in `docs/`.
 

@@ -7,7 +7,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-pg=rr-test-pg; rd=rr-test-redis
+pg=karigar-test-pg; rd=karigar-test-redis
 docker rm -f "$pg" "$rd" >/dev/null 2>&1 || true
 trap 'docker rm -f "$pg" "$rd" >/dev/null 2>&1 || true' EXIT
 # Host ports are picked by Docker (bound to 127.0.0.1 only), so nothing clashes with other stacks.

@@ -17,7 +17,7 @@ function csv(s: string): string[] {
 
 export function config() {
   return {
-    databaseUrl: env("DATABASE_URL", "postgres://roshan:roshan@localhost:5432/roshan"),
+    databaseUrl: env("DATABASE_URL", "postgres://karigar:karigar@localhost:5432/karigar"),
     redisAddr: env("REDIS_ADDR", "localhost:6379"),
     redisPassword: env("REDIS_PASSWORD"),
     mediaDir: env("MEDIA_DIR", "./media"),

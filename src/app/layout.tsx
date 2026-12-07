@@ -15,7 +15,7 @@ const nastaliq = Noto_Nastaliq_Urdu({ subsets: ['arabic'], weight: ['400', '600'
 
 // The page title comes from ClientRoot: it follows the page and the visitor's language, on the server too.
 export const metadata: Metadata = {
-  description: 'Roshan Rozgar — local skilled workers, clear prices, voice-first work.',
+  description: 'Karigar — local skilled workers, clear prices, voice-first work.',
   icons: { icon: { url: '/favicon.svg', type: 'image/svg+xml' } },
 }
 

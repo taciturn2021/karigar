@@ -1,4 +1,4 @@
-# Roshan Rozgar (روشن روزگار)
+# Karigar
 
 A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade; a job can run for several days at a daily rate, and a worker can be booked with their own team as one unit), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Workers can have their CNIC checked by an admin and then carry an "ID verified" badge. During a booked job either party can press SOS: the phone offers a call to 15 and a ready-made SMS with their location to their saved emergency contact, and the admin screen shows the alert. Built for the CUI Tech Fest AI Web Forge hackathon.
 
@@ -35,7 +35,7 @@ Site and API: http://localhost:3000 (health check: http://localhost:3000/api/hea
 Load the demo data (safe to run twice):
 
 ```bash
-docker compose exec -T postgres psql -U roshan -d roshan < db/seed.sql
+docker compose exec -T postgres psql -U karigar -d karigar < db/seed.sql
 ```
 
 The schema in `db/schema.sql` is applied only when the database volume is first created. After changing it, reset with `docker compose down -v` (this deletes all data).

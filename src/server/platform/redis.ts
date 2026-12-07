@@ -22,13 +22,13 @@ export function newRedis(addr: string, password = "", db = 0, extra: RedisOption
   return r;
 }
 
-const g = globalThis as unknown as { __rrRedis?: Redis };
+const g = globalThis as unknown as { __karigarRedis?: Redis };
 
 // redis is the process-wide client, created on first use and kept across dev hot reloads.
 export function redis(): Redis {
-  if (!g.__rrRedis) {
+  if (!g.__karigarRedis) {
     const c = config();
-    g.__rrRedis = newRedis(c.redisAddr, c.redisPassword);
+    g.__karigarRedis = newRedis(c.redisAddr, c.redisPassword);
   }
-  return g.__rrRedis;
+  return g.__karigarRedis;
 }

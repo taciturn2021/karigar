@@ -48,7 +48,7 @@ export function Guide({ worker, compact = false }: { worker: boolean; compact?: 
   const lang = useLang()
   const c = worker
     ? {
-        eyebrow: t('The easy way to work', 'کام کا آسان راستہ'), title: t('Your skill, your living', 'آپ کا ہنر، آپ کا روزگار'),
+        eyebrow: t('The easy way to work', 'کام کا آسان راستہ'), title: t('Your skill, your living', 'آپ کا ہنر، آپ کی روزی'),
         steps: [t('Start with your voice', 'اپنی آواز سے آغاز کریں'), t('Agree the price', 'قیمت طے کریں'), t('Complete the work', 'کام مکمل کریں')],
       }
     : {

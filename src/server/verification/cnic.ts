@@ -7,7 +7,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, ran
 export type CnicKeys = { enc: Buffer; mac: Buffer };
 
 // Used only with AUTH_DEV=1 and no CNIC_KEY, so local work and tests need no setup. Never on a server.
-const devKey = createHash("sha256").update("roshan-rozgar local development cnic key").digest();
+const devKey = createHash("sha256").update("karigar local development cnic key").digest();
 
 const derive = (key: Buffer, use: string) => Buffer.from(hkdfSync("sha256", key, "", use, 32));
 

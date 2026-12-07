@@ -52,7 +52,7 @@ test.describe('server HTML', () => {
       for (const [lang, want] of [['en', en], ['ur', ur]]) {
         const page = await html(request, path, all(lang))
         expect(page.status, path).toBe(path === '/no-such-page' ? 404 : 200)
-        expect(title(page.body), `${path} ${lang}`).toBe(`${want} · Roshan Rozgar`)
+        expect(title(page.body), `${path} ${lang}`).toBe(`${want} · Karigar`)
         expect(page.body, `${path} ${lang}`).toContain('id="main-content"')
         expect(htmlTag(page.body), `${path} ${lang}`).toMatch(lang === 'ur' ? / dir="rtl"/ : / dir="ltr"/)
       }
@@ -117,8 +117,8 @@ test.describe('in the browser', () => {
     // The tab's signed-in user and the hint cookie, as signing in leaves them.
     await ctx.addCookies([{ name: 'signed_in', value: '1', url: origin }])
     await ctx.addInitScript(({ me, tok }) => {
-      sessionStorage.setItem('rr:me', me)
-      sessionStorage.setItem('rr:dev', tok)
+      sessionStorage.setItem('karigar:me', me)
+      sessionStorage.setItem('karigar:dev', tok)
       // Notes any moment the landing page is in the document while the address is still /.
       const w = window as unknown as { sawLanding: boolean }
       w.sawLanding = false

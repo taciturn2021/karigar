@@ -34,10 +34,10 @@ function store<T>(key: string, empty: T) {
   }
 }
 
-export const problemDraft = store<ProblemDraft>('rr:problem', {
+export const problemDraft = store<ProblemDraft>('karigar:problem', {
   description: '', trade: null, trade_confidence: 0, urgency: 'now', price_range: null, lat: null, lng: null, radius_km: 5, days: 1, teams: false,
 })
-export const onboardDraft = store<OnboardDraft>('rr:onboard', { profile: {}, intro_audio_url: null, lat: null, lng: null })
+export const onboardDraft = store<OnboardDraft>('karigar:onboard', { profile: {}, intro_audio_url: null, lat: null, lng: null })
 
 /** G-10, Islamabad, where most workers are: the map's starting point and the fallback when location is unavailable. */
 export const DEFAULT_LOCATION = { lat: 33.6762, lng: 73.014 }

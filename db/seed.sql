@@ -1,4 +1,4 @@
--- Roshan Rozgar demo seed. Idempotent: safe to run twice (no errors, no duplicates).
+-- Karigar demo seed. Idempotent: safe to run twice (no errors, no duplicates).
 -- Load after db/schema.sql. Deterministic: no random(), same data everywhere.
 -- Workers: firebase_uid 'seed-1'..'seed-40' (8 per trade, in trade order).
 -- Customers: firebase_uid 'seed-c1'..'seed-c8'.

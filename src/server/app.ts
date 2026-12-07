@@ -48,7 +48,7 @@ export const limits = {
 } satisfies Record<string, Limiter>;
 
 const g = globalThis as unknown as {
-  __rrIdentity?: IdentityService;
+  __karigarIdentity?: IdentityService;
   __workers?: WorkersService;
   __problems?: ProblemsService;
   __jobs?: JobsService;
@@ -60,8 +60,8 @@ const g = globalThis as unknown as {
 };
 
 export function identity(): IdentityService {
-  g.__rrIdentity ??= new IdentityService(db(), verifierFromConfig(config()), config);
-  return g.__rrIdentity;
+  g.__karigarIdentity ??= new IdentityService(db(), verifierFromConfig(config()), config);
+  return g.__karigarIdentity;
 }
 
 export const media = () => new Media(config().mediaDir);

@@ -27,7 +27,7 @@ async function send(method: string, path: string, body?: unknown, quiet = false)
   const isForm = body instanceof FormData
   const token = await idToken()
   // A failed action (not a background refresh) is announced so the person is told why; see lib/errors.ts.
-  const announce = (e: unknown) => { if (method !== 'GET' && !quiet) window.dispatchEvent(new CustomEvent('rr:error', { detail: e })) }
+  const announce = (e: unknown) => { if (method !== 'GET' && !quiet) window.dispatchEvent(new CustomEvent('karigar:error', { detail: e })) }
   const res = await fetch('/api' + path, {
     method,
     headers: {
@@ -40,7 +40,7 @@ async function send(method: string, path: string, body?: unknown, quiet = false)
     // The API answers errors as {"error": code, "message": text}.
     const e = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
     // Signed out or expired: session.ts clears the stored user, which sends the visitor to sign-in.
-    if (res.status === 401 && !quiet) window.dispatchEvent(new Event('rr:signed-out'))
+    if (res.status === 401 && !quiet) window.dispatchEvent(new Event('karigar:signed-out'))
     const err = new ApiError(res.status, e.message ?? res.statusText, e.error)
     if (res.status !== 401) announce(err) // a 401 already sends the visitor to sign-in
     throw err

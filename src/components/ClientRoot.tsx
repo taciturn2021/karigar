@@ -34,12 +34,12 @@ function Root({ children }: { children: ReactNode }) {
   useEffect(() => { document.documentElement.lang = lang; document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr' }, [lang, path])
   // A failed action shows its reason as a short message; a 401 means the stored user is signed out.
   useEffect(() => {
-    window.addEventListener('rr:error', announceError)
-    window.addEventListener('rr:signed-out', onSignedOut)
-    return () => { window.removeEventListener('rr:error', announceError); window.removeEventListener('rr:signed-out', onSignedOut) }
+    window.addEventListener('karigar:error', announceError)
+    window.addEventListener('karigar:signed-out', onSignedOut)
+    return () => { window.removeEventListener('karigar:error', announceError); window.removeEventListener('karigar:signed-out', onSignedOut) }
   }, [])
   // The page title says where the visitor is, in their language.
-  return <><title>{`${pageTitle(path, lang)} · Roshan Rozgar`}</title>{children}</>
+  return <><title>{`${pageTitle(path, lang)} · Karigar`}</title>{children}</>
 }
 
 /** Renders its content in the browser only; the server sends nothing in its place. */

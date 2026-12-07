@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { Media, maxUpload, parseMultipart, serveMedia, type MediaKind } from "./media";
 
-const tempMedia = () => new Media(mkdtempSync(path.join(tmpdir(), "rr-media-")));
+const tempMedia = () => new Media(mkdtempSync(path.join(tmpdir(), "karigar-media-")));
 
 // upload builds a multipart request with one file part (or none) and parses it.
 async function upload(field: string, filename: string, ctype: string, content: string): Promise<FormData> {

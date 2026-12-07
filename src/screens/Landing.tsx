@@ -137,10 +137,9 @@ export function Landing() {
             <p className="sp-price digits">Rs 1,500 <Icon name="CircleCheck" /></p>
           </div>
         </div>
-        <p className="sp-lede" data-reveal>{t(
-          'Roshan Rozgar takes a household problem, in your own words, and turns it into a booked job with a nearby worker and a price you both agreed.',
-          'روشن روزگار آپ کے اپنے الفاظ میں بتائے گئے مسئلے کو قریب کے کاریگر کے ساتھ پکے کام میں بدل دیتا ہے، ایسی قیمت پر جو دونوں نے طے کی ہو۔',
-        )}</p>
+        <p className="sp-lede" data-reveal>{ur
+          ? <><span lang="en" dir="ltr">Karigar</span> آپ کے اپنے الفاظ میں بتائے گئے مسئلے کو قریب کے ہنرمند کے ساتھ پکے کام میں بدل دیتا ہے، ایسی قیمت پر جو دونوں نے طے کی ہو۔</>
+          : 'Karigar takes a household problem, in your own words, and turns it into a booked job with a nearby worker and a price you both agreed.'}</p>
         <div className="sp-actions" data-reveal>
           <Link className="sp-btn" href="/app/find">{t('I need a worker', 'مجھے کاریگر چاہیے')}<Icon name={forward} /></Link>
           <Link className="sp-btn ghost" href="/worker/login">{t('I am a worker', 'میں کاریگر ہوں')}</Link>

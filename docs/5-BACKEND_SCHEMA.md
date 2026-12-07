@@ -1,4 +1,4 @@
-# 5. Backend Schema — Roshan Rozgar
+# 5. Backend Schema — Karigar
 
 Part of the five project documents in `docs/`.
 

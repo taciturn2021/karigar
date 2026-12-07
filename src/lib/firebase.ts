@@ -7,7 +7,7 @@ import { getAuth, type Auth } from 'firebase/auth'
  * `?dev_as=<who>` on a sign-in page sends `dev:<who>-<name>` instead, e.g. the admin that ADMINS lists as dev:admin-<name>.
  */
 export const DEV: string | undefined = process.env.NEXT_PUBLIC_DEV_AUTH || undefined
-const DEV_KEY = 'rr:dev'
+const DEV_KEY = 'karigar:dev'
 export function setDevUser(role: string) {
   const as = new URLSearchParams(location.search).get('dev_as')
   sessionStorage.setItem(DEV_KEY, `dev:${as && /^[\w-]{1,40}$/.test(as) ? as : role}-${DEV}`)

@@ -1,4 +1,4 @@
-# 4. UI/UX Design Brief — Roshan Rozgar
+# 4. UI/UX Design Brief — Karigar
 
 Part of the five project documents in `docs/`.
 

@@ -9,7 +9,7 @@ import { Wordmark } from './Wordmark'
 function Brand() {
   const t = useT()
   return (
-    <Link className="brand" href="/" aria-label={t('Roshan Rozgar home', 'روشن روزگار ہوم')}>
+    <Link className="brand" href="/" aria-label={t('Karigar home', 'Karigar ہوم')}>
       <Wordmark />
     </Link>
   )
@@ -99,7 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Link href="/app/jobs">{t('Your jobs', 'آپ کے کام')}</Link>
           </div>
           <div>
-            <h3>{t('For your work', 'آپ کے روزگار کے لیے')}</h3>
+            <h3>{t('For your work', 'آپ کے کام کے لیے')}</h3>
             <Link href="/worker/login">{t('Join as a worker', 'کاریگر بن کر شامل ہوں')}</Link>
             <Link href="/app">{t('Your availability', 'آپ کب فارغ ہیں')}</Link>
           </div>
@@ -111,7 +111,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
         <div className="site-container footer-bottom">
-          <span lang="en" dir="ltr">© 2026 Roshan Rozgar</span>
+          <span lang="en" dir="ltr">© 2026 Karigar</span>
           <span>{t('Islamabad & Rawalpindi', 'اسلام آباد اور راولپنڈی')}</span>
         </div>
       </footer></div>}
