@@ -689,3 +689,52 @@ html[dir=rtl] .role-words{text-align:right}
 .reason.selected{border-color:var(--ink);background:var(--sage)}
 .reason:has(input:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
 @media(min-width:1100px){.admin-home{max-width:760px}}
+
+/* ---------- SOS: the button on the job screens, the two dialogs, the admin's alerts ---------- */
+/* Red with white text: #BE123C on white text is 6.3:1. The word SOS and an icon say what it is, not the colour alone. */
+.app-task .task-panel:has(.sos-bar){overflow:clip} /* overflow:hidden would stop the bar from sticking */
+.sos-bar{position:sticky;top:72px;z-index:9;display:flex;justify-content:flex-end;pointer-events:none}
+.sos-bar>*{pointer-events:auto} /* the bar lets taps through beside the button; the button and its dialog take them */
+.sos-button{display:inline-flex;align-items:center;gap:8px;min-height:56px;min-width:56px;padding:6px 20px;border:2px solid #fff;border-radius:999px;background:var(--destructive-text);color:#fff;font:700 18px/1.3 var(--font-sans);box-shadow:0 2px 10px rgb(0 0 0 / .25);cursor:pointer}
+.sos-button .icon{width:24px;height:24px}
+.sos-button [lang=en]{letter-spacing:.08em}
+html[lang=ur] .sos-button span:last-child{font:600 18px/1.6 var(--font-urdu)}
+.sos-button:hover{background:#9F1239}
+.sos-button:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
+dialog.sos-dialog{inset:0;margin:auto;width:min(calc(100vw - 32px),440px);height:auto;max-height:calc(100dvh - 32px);overflow:auto;border-radius:16px;padding:24px}
+dialog.sos-dialog[open]{display:flex;flex-direction:column;gap:16px}
+.sos-dialog h2{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:700;line-height:1.3}
+html[lang=ur] .sos-dialog h2{font:700 24px/1.9 var(--font-urdu)}
+.sos-dialog h2 .icon{width:28px;height:28px;color:var(--destructive-text);flex-shrink:0}
+.sos-dialog p{margin:0}
+.button.sos-red{background:var(--destructive-text);border-color:var(--destructive-text);color:#fff;min-height:64px}
+.button.sos-red:hover{background:#9F1239}
+.sos-dialog .button{min-height:56px}
+.sos-dialog .button.sos-call{min-height:76px;font-size:18px}
+.sos-dialog .button .icon{width:24px;height:24px}
+.sos-dialog .button.sos-sms{min-height:64px}
+.sos-no-contact{padding:16px;border-radius:12px;background:var(--muted)}
+.sos-no-contact a{display:inline-block;margin-top:8px;color:var(--link);font-weight:600;text-decoration:underline;min-height:24px}
+.sos-where,.sos-report{display:flex;gap:10px;align-items:flex-start}
+.sos-where .icon,.sos-report .icon{flex-shrink:0;margin-top:3px}
+.sos-report{padding:12px 16px;border-radius:12px;background:var(--muted)}
+.sos-report.sent{background:var(--accent);color:var(--accent-foreground)}
+.sos-report.retrying,.sos-report.failed{background:var(--destructive-soft);color:var(--destructive-text)}
+/* On a phone the help panel takes the whole screen. */
+@media(max-width:599px){dialog.sos-panel{width:100vw;max-width:none;height:100dvh;max-height:none;border-radius:0}}
+.emergency h2{font-size:18px;font-weight:600}
+.emergency{scroll-margin-top:80px}
+.sos-count{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 8px;margin-inline-start:4px;border-radius:999px;background:var(--destructive-text);color:#fff;font-size:15px}
+#safety-title:focus{outline:none}
+#safety-title:focus-visible{outline:3px solid var(--ring);outline-offset:4px}
+.safety .panel-head h2::before{background:var(--destructive-text)}
+.sos-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.sos-card{display:flex;flex-direction:column;gap:8px;padding:16px;border:2px solid var(--destructive-text);border-radius:12px;background:var(--card)}
+.sos-card.handled{border:1px solid var(--border)}
+.sos-card h3{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.sos-card h3 .icon{color:var(--destructive-text);flex-shrink:0}
+.sos-card.handled h3 .icon{color:var(--muted-foreground)}
+.sos-party{display:flex;flex-direction:column;gap:2px;margin:0;overflow-wrap:anywhere}
+.sos-party a{color:var(--link);text-decoration:underline}
+.sos-handled summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.sos-handled[open] summary{margin-bottom:8px}

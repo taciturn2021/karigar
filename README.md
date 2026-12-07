@@ -1,6 +1,6 @@
 # Roshan Rozgar (روشن روزگار)
 
-A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade; a job can run for several days at a daily rate, and a worker can be booked with their own team as one unit), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Workers can have their CNIC checked by an admin and then carry an "ID verified" badge. Built for the CUI Tech Fest AI Web Forge hackathon.
+A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat (each offer is shown against the usual price for the trade; a job can run for several days at a daily rate, and a worker can be booked with their own team as one unit), give the worker a 4-digit code on arrival so work starts only with the right person, and rate the job for quality, punctuality and price. Workers can have their CNIC checked by an admin and then carry an "ID verified" badge. During a booked job either party can press SOS: the phone offers a call to 15 and a ready-made SMS with their location to their saved emergency contact, and the admin screen shows the alert. Built for the CUI Tech Fest AI Web Forge hackathon.
 
 ## Stack
 
@@ -15,7 +15,7 @@ One Next.js project serves the pages and the REST API. The same Docker image als
 | `src/app` | Pages and the API route files (`src/app/api`) |
 | `src/screens`, `src/components`, `src/styles` | The UI |
 | `src/lib` | Browser-side API client, Firebase sign-in, helpers |
-| `src/server` | Server modules: `identity`, `workers`, `verification` (CNIC checks), `jobs`, `problems`, `reviews`, `ai`, `platform` (config, db, redis, auth, rate limits, media, queue), `tasks` (queue worker) |
+| `src/server` | Server modules: `identity`, `workers`, `verification` (CNIC checks), `jobs`, `problems`, `reviews`, `safety` (SOS alerts), `ai`, `platform` (config, db, redis, auth, rate limits, media, queue), `tasks` (queue worker) |
 | `src/contract.ts` | API types shared by the screens |
 | `public` | Spoken prompts, pictures, icon |
 | `db/schema.sql`, `db/seed.sql` | Database schema and demo data |
@@ -128,4 +128,6 @@ Icons are Lucide (ISC). Fonts are Inter and Noto Nastaliq Urdu from Google Fonts
 - The screens poll every 4 to 5 seconds for new messages and job changes; there is no push channel.
 - Urdu speech quality was checked with generated speech, not with a wide range of real speakers and accents.
 - Media files are stored on the server's disk.
+- SOS relies on the phone's own dialler and SMS app: the app sends no SMS and calls no one itself. The help panel needs the job screen to have been opened once (it keeps the job and the emergency contact on the phone); the alert reaches the team only when the phone can reach the server, and admins see it only while `/app/admin` is open.
+- Location for SOS comes from the browser and needs permission; without it (or after 5 s) the message and the alert use the job address.
 - The site is in English and Urdu, but text written by the AI (problem summaries, trust summaries) is English only, and the spoken prompts are Urdu only.

@@ -58,6 +58,10 @@ const MESSAGES: Record<string, [string, string]> = {
   already_submitted: ['Your card is already waiting to be checked.', 'آپ کا کارڈ پہلے ہی جانچ کے لیے بھیجا جا چکا ہے۔'],
   already_verified: ['Your identity is already verified.', 'آپ کی شناخت پہلے ہی تصدیق ہو چکی ہے۔'],
   verification_unavailable: ['Identity checks are not available right now. Try again later.', 'شناخت کی جانچ ابھی دستیاب نہیں۔ بعد میں کوشش کریں۔'],
+  // Safety
+  invalid_phone: ['This phone number is not valid. Use a Pakistani number, like 0300 1234567.', 'یہ فون نمبر درست نہیں۔ پاکستانی نمبر لکھیں، جیسے 0300 1234567۔'],
+  job_not_active: ['SOS is only for a booked job that has not finished.', 'ایس او ایس صرف پکے کام کے دوران ہے جو ابھی ختم نہ ہوا ہو۔'],
+  already_handled: ['Someone has already handled this alert.', 'یہ الرٹ پہلے ہی دیکھا جا چکا ہے۔'],
   not_pending: ['Someone has already decided this one. Reload to see the latest.', 'اس کا فیصلہ پہلے ہی ہو چکا ہے۔ تازہ حالت دیکھنے کے لیے دوبارہ کھولیں۔'],
 }
 

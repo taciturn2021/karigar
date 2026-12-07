@@ -5,6 +5,7 @@ import { Link, navigate, useLocation } from '../lib/router'
 import { signOut, useMe } from '../lib/session'
 import { initials } from '../lib/trades'
 import { Icon, type IconName } from './Icon'
+import { SosPanel } from './Sos'
 import { Wordmark } from './Wordmark'
 
 /** True inside the signed-in app, so shared page layouts drop their marketing container. */
@@ -15,13 +16,14 @@ const CUSTOMER_NAV: NavItem[] = [
   { href: '/app', en: 'Dashboard', ur: 'ڈیش بورڈ', icon: 'House' },
   { href: '/app/find', en: 'Find a worker', ur: 'کاریگر ڈھونڈیں', icon: 'Search' },
   { href: '/app/jobs', en: 'Jobs', ur: 'کام', icon: 'BriefcaseBusiness' },
+  { href: '/app/profile', en: 'Profile', ur: 'پروفائل', icon: 'User' },
 ]
 const WORKER_NAV: NavItem[] = [
   { href: '/app', en: 'Work', ur: 'کام', icon: 'House' },
   { href: '/app/jobs', en: 'My jobs', ur: 'میرے کام', icon: 'BriefcaseBusiness' },
   { href: '/app/profile', en: 'Profile', ur: 'پروفائل', icon: 'User' },
 ]
-// Admins have one screen; its sections (identity checks, later safety alerts) are on that page.
+// Admins have one screen; its sections (safety alerts, identity checks) are on that page.
 const ADMIN_NAV: NavItem[] = [
   { href: '/app/admin', en: 'Admin home', ur: 'ایڈمن ہوم', icon: 'ShieldCheck' },
 ]
@@ -106,6 +108,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
         </main>
       </div>
       <div id="preview-toast" role="status" hidden={!toast}>{toast}</div>
+      <SosPanel />
     </div>
   )
 }

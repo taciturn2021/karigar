@@ -39,6 +39,7 @@ export type Job = { id: number; customer: User; worker: WorkerCard; trade: Trade
              agreed_price: number | null; // the daily rate when days > 1
              total_price: number | null;  // agreed_price × days; null until a price is agreed
              start_code: string | null;   // 4 digits; only to the customer, only while confirmed
+             location: Place | null;      // the job address; to both parties, only while confirmed or in progress
              brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; arrive via job.updated
              created_at: string; completed_at: string | null; reviewed: boolean };
 export type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | 'voice' | 'offer';
@@ -58,6 +59,20 @@ export type PendingCheck = { worker_id: number; name: string; trade: Trade; area
 export type AdminCheck = PendingCheck & { status: Exclude<CheckStatus, 'none'>;
                          cnic: string | null;          // 12345-1234567-1, admins only
                          has_photo: boolean; reason: CheckReason | null; decided_at: string | null };
+
+export type Place = { lat: number; lng: number };
+
+// Safety. The emergency contact goes only to its owner and to admins looking at their SOS alert.
+export type EmergencyContact = { name: string; phone: string };   // phone in +92 form: +923001234567
+export type SosAck = { id: number; raised_at: string };
+export type SosParty = { id: number; name: string | null; role: 'worker' | 'customer'; phone: string | null };
+export type SosAlert = { id: number; job: { id: number; trade: Trade; status: JobStatus };
+                         raised_by: SosParty; other: SosParty;
+                         emergency_contact: EmergencyContact | null;          // the raiser's
+                         location: Place & { source: 'position' | 'job' };   // the phone's position, or the job address
+                         raised_at: string; handled_at: string | null;
+                         handled_by: { id: number; name: string | null } | null; note: string | null };
+export type SosAlerts = { open: SosAlert[]; handled: SosAlert[] };  // open newest first; the last 20 handled
 
 export type Event =
   | { type: 'job.created';     data: Job }       // to the worker

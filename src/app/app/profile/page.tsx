@@ -1,6 +1,6 @@
 'use client'
-import { OwnProfile } from '@/screens/Profile'
+import { ProfilePage } from '@/screens/Profile'
 
 export default function Page() {
-  return <OwnProfile />
+  return <ProfilePage />
 }

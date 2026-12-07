@@ -8,6 +8,8 @@ import * as adminChecks from "@/app/api/admin/identity-checks/route";
 import * as adminCheck from "@/app/api/admin/identity-checks/[id]/route";
 import * as adminDecision from "@/app/api/admin/identity-checks/[id]/decision/route";
 import * as adminPhoto from "@/app/api/admin/identity-checks/[id]/photo/route";
+import * as adminSos from "@/app/api/admin/sos/route";
+import * as adminSosHandle from "@/app/api/admin/sos/[id]/handle/route";
 import * as authSession from "@/app/api/auth/session/route";
 import * as jobDetail from "@/app/api/jobs/[id]/route";
 import * as jobMessages from "@/app/api/jobs/[id]/messages/route";
@@ -15,8 +17,11 @@ import * as offerAccept from "@/app/api/jobs/[id]/offers/[message_id]/accept/rou
 import * as offerReject from "@/app/api/jobs/[id]/offers/[message_id]/reject/route";
 import * as jobReview from "@/app/api/jobs/[id]/review/route";
 import * as jobStatus from "@/app/api/jobs/[id]/status/route";
+import * as jobSos from "@/app/api/jobs/[id]/sos/route";
 import * as jobsRoot from "@/app/api/jobs/route";
 import * as me from "@/app/api/me/route";
+import * as meContact from "@/app/api/me/emergency-contact/route";
+import * as priceRange from "@/app/api/price-range/route";
 import * as problemsRoute from "@/app/api/problems/route";
 import * as workerDetail from "@/app/api/workers/[id]/route";
 import * as workersMe from "@/app/api/workers/me/route";
@@ -35,6 +40,8 @@ type Mod = Record<string, unknown>;
 const routes: [string, Mod][] = [
   ["/api/auth/session", authSession],
   ["/api/me", me],
+  ["/api/me/emergency-contact", meContact],
+  ["/api/price-range", priceRange],
   ["/api/problems", problemsRoute],
   ["/api/workers", workersRoot],
   ["/api/workers/me", workersMe],
@@ -48,10 +55,13 @@ const routes: [string, Mod][] = [
   ["/api/jobs/:id/offers/:message_id/reject", offerReject],
   ["/api/jobs/:id/status", jobStatus],
   ["/api/jobs/:id/review", jobReview],
+  ["/api/jobs/:id/sos", jobSos],
   ["/api/admin/identity-checks", adminChecks],
   ["/api/admin/identity-checks/:id", adminCheck],
   ["/api/admin/identity-checks/:id/photo", adminPhoto],
   ["/api/admin/identity-checks/:id/decision", adminDecision],
+  ["/api/admin/sos", adminSos],
+  ["/api/admin/sos/:id/handle", adminSosHandle],
 ];
 
 type Handler = (req: Request, rc: { params: Promise<Record<string, string>> }) => Promise<Response>;
@@ -408,5 +418,141 @@ describe("app", () => {
     for (let i = 0; i < 5; i++) expect((await call("POST", "/api/workers/me/verification", rl, form({ cnic: "1" }))).status, `try ${i + 1}`).not.toBe(429);
     must(await call("POST", "/api/workers/me/verification", rl, form({ cnic: "1" })), 429, "6th try");
     must(await call("GET", "/api/workers/me/verification", rl), 200, "reading is not limited");
+  });
+
+  // The emergency contact, SOS during a job and the admins' safety alerts, through the real routes.
+  it("emergency contact, SOS and safety alerts", async () => {
+    const admin = "dev:t-admin";
+    const wTok = "dev:sos-worker";
+    const cTok = "dev:sos-customer";
+    const otherTok = "dev:sos-stranger";
+    must(await call("POST", "/api/auth/session", admin, { role: "customer" }), 200, "admin session");
+    must(await call("POST", "/api/auth/session", wTok, { role: "worker" }), 200, "worker session");
+    const workerId: number = must(
+      await call("PUT", "/api/workers/me", wTok, { name: "Rafiq", trade: "carpenter", area: "G-11", lat: 33.6701, lng: 72.9978 }),
+      200,
+      "profile",
+    ).id;
+    must(await call("PUT", "/api/workers/me/online", wTok, { is_online: true }), 200, "online");
+    const customerId: number = must(await call("POST", "/api/auth/session", cTok, { role: "customer" }), 200, "customer session").user.id;
+    must(await call("POST", "/api/auth/session", otherTok, { role: "customer" }), 200, "stranger session");
+
+    // --- The emergency contact: own only, validated, stored in +92 form.
+    expect(must(await call("GET", "/api/me/emergency-contact", cTok), 200, "no contact yet")).toBeNull();
+    expect(must(await call("PUT", "/api/me/emergency-contact", cTok, { name: "Ammi", phone: "12345" }), 400, "bad phone").error).toBe("invalid_phone");
+    must(await call("PUT", "/api/me/emergency-contact", cTok, { phone: "03001234567" }), 400, "no name");
+    expect(must(await call("PUT", "/api/me/emergency-contact", cTok, { name: "Ammi", phone: "0300 765-4321" }), 200, "save")).toEqual({ name: "Ammi", phone: "+923007654321" });
+    expect(must(await call("GET", "/api/me/emergency-contact", cTok), 200, "read back")).toEqual({ name: "Ammi", phone: "+923007654321" });
+    must(await call("PUT", "/api/me/emergency-contact", wTok, { name: "Bhai Jan", phone: "+92 51 2345678" }), 200, "worker saves");
+    must(await call("GET", "/api/me/emergency-contact", ""), 401, "signed out");
+
+    // --- A booked job: request, offer, accept.
+    const job = must(await call("POST", "/api/jobs", cTok, { worker_id: workerId, trade: "carpenter", description: "door hinge", urgency: "now", lat: 33.6702, lng: 72.998 }), 201, "job");
+    expect(job.location).toBeNull(); // the address only once booked
+    // SOS while only requested: 409, nothing stored.
+    expect(must(await call("POST", `/api/jobs/${job.id}/sos`, cTok, {}), 409, "sos on a request").error).toBe("job_not_active");
+    const offer = must(await call("POST", `/api/jobs/${job.id}/messages`, wTok, { kind: "offer", offer_price: 2500 }), 201, "offer");
+    must(await call("POST", `/api/jobs/${job.id}/offers/${offer.id}/accept`, cTok), 200, "accept");
+
+    // The other party never sees the contact: not in the job, the job list or /me.
+    const seen = [
+      await call("GET", `/api/jobs/${job.id}`, wTok),
+      await call("GET", "/api/jobs", wTok),
+      await call("GET", `/api/jobs/${job.id}`, cTok),
+      await call("GET", "/api/jobs", cTok),
+      await call("GET", "/api/me", wTok),
+      await call("GET", `/api/workers/${workerId}`, cTok),
+    ].map((r) => JSON.stringify(r.body));
+    for (const text of seen) for (const leak of ["Ammi", "7654321", "Bhai Jan", "2345678", "emergency"]) expect(text).not.toContain(leak);
+    expect(must(await call("GET", `/api/jobs/${job.id}`, wTok), 200, "worker job").job.location).toEqual({ lat: 33.6702, lng: 72.998 });
+
+    // --- Only a party can raise it; admins cannot; positions are checked.
+    must(await call("POST", `/api/jobs/${job.id}/sos`, otherTok, {}), 404, "stranger");
+    must(await call("POST", `/api/jobs/${job.id}/sos`, admin, {}), 403, "admin raises");
+    must(await call("POST", `/api/jobs/${job.id}/sos`, "", {}), 401, "signed out");
+    must(await call("POST", "/api/jobs/999999/sos", cTok, {}), 404, "no such job");
+    for (const bad of [{ lat: 91, lng: 73 }, { lat: 33, lng: -181 }, { lat: 33.6 }, { lng: 73 }, { lat: "33", lng: "73" }]) {
+      must(await call("POST", `/api/jobs/${job.id}/sos`, cTok, bad), 400, `position ${JSON.stringify(bad)}`);
+    }
+    expect(must(await call("GET", "/api/admin/sos", admin), 200, "nothing stored yet").open).toEqual([]);
+
+    // --- The customer raises it (no body at all); raising again updates the same alert.
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "info").mockImplementation((...a: unknown[]) => void logs.push(a.map(String).join(" ")));
+    const first = must(await call("POST", `/api/jobs/${job.id}/sos`, cTok), 201, "raise");
+    const again = must(await call("POST", `/api/jobs/${job.id}/sos`, cTok, { lat: 33.7001, lng: 73.0502 }), 200, "raise again");
+    expect(again.id).toBe(first.id);
+    expect(Date.parse(again.raised_at)).toBeGreaterThanOrEqual(Date.parse(first.raised_at));
+    // A raise without a position keeps the last one sent; tapping a few times is never refused.
+    for (let i = 0; i < 3; i++) must(await call("POST", `/api/jobs/${job.id}/sos`, cTok, {}), 200, `tap ${i + 1}`);
+    // The worker's own alert is a separate one.
+    const fromWorker = must(await call("POST", `/api/jobs/${job.id}/sos`, wTok, {}), 201, "worker raises");
+    expect(fromWorker.id).not.toBe(first.id);
+
+    // The job itself is unchanged, and the other party sees nothing of it.
+    const asWorker = must(await call("GET", `/api/jobs/${job.id}`, wTok), 200, "job after sos");
+    expect(asWorker.job.status).toBe("confirmed");
+    expect(JSON.stringify(asWorker)).not.toMatch(/alert|raised|33\.7001/i);
+
+    // --- Admin only: the list and the action.
+    for (const tok of [cTok, wTok, ""]) {
+      expect((await call("GET", "/api/admin/sos", tok)).status).toBe(tok ? 403 : 401);
+      expect((await call("POST", `/api/admin/sos/${first.id}/handle`, tok, {})).status).toBe(tok ? 403 : 401);
+    }
+    let list = must(await call("GET", "/api/admin/sos", admin), 200, "list");
+    expect(list.open.map((a: { id: number }) => a.id)).toEqual([fromWorker.id, first.id]); // newest first
+    expect(list.open[1]).toMatchObject({
+      id: first.id,
+      job: { id: job.id, trade: "carpenter", status: "confirmed" },
+      raised_by: { id: customerId, role: "customer" },
+      other: { id: workerId, role: "worker", name: "Rafiq" },
+      emergency_contact: { name: "Ammi", phone: "+923007654321" },
+      location: { lat: 33.7001, lng: 73.0502, source: "position" },
+      handled_at: null,
+    });
+    // No position sent: the job address.
+    expect(list.open[0]).toMatchObject({ raised_by: { id: workerId, role: "worker" }, location: { lat: 33.6702, lng: 72.998, source: "job" }, emergency_contact: { name: "Bhai Jan", phone: "+92512345678" } });
+
+    // --- Mark handled (once), with a note; a new SOS afterwards is a new alert.
+    must(await call("POST", `/api/admin/sos/${first.id}/handle`, admin, { note: "x".repeat(501) }), 400, "long note");
+    const handled = must(await call("POST", `/api/admin/sos/${first.id}/handle`, admin, { note: " Called her, she is safe " }), 200, "handle");
+    expect(handled).toMatchObject({ id: first.id, note: "Called her, she is safe", handled_by: { name: "t-admin" } });
+    expect(handled.handled_at).toBeTruthy();
+    expect(must(await call("POST", `/api/admin/sos/${first.id}/handle`, admin, {}), 409, "handle twice").error).toBe("already_handled");
+    must(await call("POST", "/api/admin/sos/999999/handle", admin, {}), 404, "no such alert");
+    list = must(await call("GET", "/api/admin/sos", admin), 200, "list after");
+    expect(list.open.map((a: { id: number }) => a.id)).toEqual([fromWorker.id]);
+    expect(list.handled[0]).toMatchObject({ id: first.id, note: "Called her, she is safe" });
+    expect(must(await call("POST", `/api/jobs/${job.id}/sos`, cTok, {}), 201, "new sos after handling").id).not.toBe(first.id);
+
+    // One log line per raise and per handling, with ids only.
+    spy.mockRestore();
+    const sosLogs = logs.filter((l) => l.startsWith("sos:"));
+    expect(sosLogs.length).toBe(8);
+    expect(sosLogs).toContain(`sos: alert ${first.id} handled by admin ${handled.handled_by.id}`);
+    for (const l of sosLogs) for (const leak of ["7654321", "33.7", "73.05", "Ammi"]) expect(l).not.toContain(leak);
+
+    // --- Finished jobs: no SOS (409).
+    must(await call("POST", `/api/jobs/${job.id}/status`, cTok, { status: "cancelled" }), 200, "cancel");
+    expect(must(await call("POST", `/api/jobs/${job.id}/sos`, wTok, {}), 409, "sos after cancel").error).toBe("job_not_active");
+  });
+
+  // The usual price for a trade picked by hand: the same range the AI path returns.
+  it("price range for a trade", async () => {
+    const tok = "dev:pr-cust";
+    must(await call("POST", "/api/auth/session", tok, { role: "customer" }), 200, "session");
+    await redis().del("price:mechanic", "price:ac_technician");
+    const uid = must(await call("GET", "/api/me", tok), 200, "me").user.id;
+    for (const p of [1000, 2000, 3000]) {
+      await db().query(
+        `INSERT INTO jobs (customer_id, worker_id, trade, description, urgency, lat, lng, status, agreed_price) VALUES ($1, $1, 'mechanic', 'x', 'now', 33.7, 73, 'completed', $2)`,
+        [uid, p],
+      );
+    }
+    expect(must(await call("GET", "/api/price-range?trade=mechanic", tok), 200, "range")).toEqual({ low: 1500, high: 2500, sample: 3 });
+    expect(must(await call("GET", "/api/price-range?trade=ac_technician", tok), 200, "no range")).toBeNull();
+    must(await call("GET", "/api/price-range?trade=astronaut", tok), 400, "bad trade");
+    must(await call("GET", "/api/price-range", tok), 400, "no trade");
+    must(await call("GET", "/api/price-range?trade=mechanic", ""), 401, "signed out");
   });
 });

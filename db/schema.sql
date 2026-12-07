@@ -7,7 +7,10 @@ CREATE TABLE users (
   role       TEXT NOT NULL CHECK (role IN ('worker','customer')),  -- 'admin' is never stored: it comes from ADMINS
   name       TEXT,                    -- prefilled from the Google account
   photo_url  TEXT,                    -- prefilled from the Google account
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  emergency_name  TEXT CHECK (char_length(emergency_name) BETWEEN 1 AND 60),  -- the user's emergency contact, for SOS
+  emergency_phone TEXT CHECK (emergency_phone ~ '^\+92[1-9][0-9]{7,9}$'),     -- Pakistani mobile or landline, +92 form
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((emergency_name IS NULL) = (emergency_phone IS NULL))
 );
 
 CREATE TABLE worker_profiles (
@@ -96,6 +99,25 @@ CREATE TABLE identity_checks (
   CHECK ((status = 'rejected') = (reason IS NOT NULL))
 );
 CREATE INDEX ON identity_checks (submitted_at) WHERE status = 'pending';
+
+-- SOS alerts raised by a party during a confirmed or in-progress job. One open alert per person per job:
+-- raising again updates it. Handled alerts stay as a record.
+CREATE TABLE sos_alerts (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  job_id     BIGINT NOT NULL REFERENCES jobs(id),
+  raised_by  BIGINT NOT NULL REFERENCES users(id),
+  lat        DOUBLE PRECISION CHECK (lat BETWEEN -90 AND 90),    -- the phone's position; NULL = none was sent
+  lng        DOUBLE PRECISION CHECK (lng BETWEEN -180 AND 180),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  raised_at  TIMESTAMPTZ NOT NULL DEFAULT now(),                 -- the latest raise
+  handled_at TIMESTAMPTZ,
+  handled_by BIGINT REFERENCES users(id),                        -- the admin who handled it
+  note       TEXT CHECK (char_length(note) <= 500),
+  CHECK ((lat IS NULL) = (lng IS NULL)),
+  CHECK ((handled_at IS NULL) = (handled_by IS NULL))
+);
+CREATE UNIQUE INDEX one_open_alert_per_person_job ON sos_alerts (job_id, raised_by) WHERE handled_at IS NULL;
+CREATE INDEX ON sos_alerts (handled_at);
 
 -- Availability is derived, never stored.
 CREATE VIEW available_workers AS

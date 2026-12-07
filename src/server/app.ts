@@ -17,6 +17,7 @@ import type { TaskDeps } from "./tasks/tasks";
 import { JobsService } from "./jobs/service";
 import { ProblemsService, type ClassifyFunc } from "./problems/service";
 import { ReviewsService } from "./reviews/service";
+import { SafetyService } from "./safety/service";
 import { cnicKeys } from "./verification/cnic";
 import { VerificationService } from "./verification/service";
 import { WorkersService, type ExtractFunc, type PriceRange, type Review, type Stats } from "./workers/service";
@@ -41,6 +42,9 @@ export const limits = {
   ai: { name: "ai", limit: { n: 20, perMs: minute }, key: userKey },
   // On POST /api/workers/me/verification (a CNIC and card photo): a few tries an hour per user.
   idCheck: { name: "idcheck", limit: { n: 5, perMs: 60 * minute }, key: userKey },
+  // On POST /api/jobs/[id]/sos. Generous: someone in danger may tap again and again, and the app
+  // retries a failed report; this only stops a script.
+  sos: { name: "sos", limit: { n: 60, perMs: 10 * minute }, key: userKey },
 } satisfies Record<string, Limiter>;
 
 const g = globalThis as unknown as {
@@ -52,6 +56,7 @@ const g = globalThis as unknown as {
   __taskQueue?: TaskQueue;
   __gateway?: Gateway | null;
   __verification?: VerificationService;
+  __safety?: SafetyService;
 };
 
 export function identity(): IdentityService {
@@ -141,6 +146,17 @@ export function verification(): VerificationService {
     cards: (ids) => workers().cards(ids),
   });
   return g.__verification;
+}
+
+// SOS alerts. Reads jobs and users through their modules.
+export function safety(): SafetyService {
+  g.__safety ??= new SafetyService({
+    db: db(),
+    jobs: (ids) => jobs().rows(ids),
+    users: (ids) => identity().users(ids),
+    contacts: (ids) => identity().emergencyContacts(ids),
+  });
+  return g.__safety;
 }
 
 export function jobs(): JobsService {

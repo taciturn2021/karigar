@@ -2,6 +2,7 @@ import { mustPrincipal, type Ctx, type Handler } from "../platform/api";
 import type { Principal } from "../platform/auth";
 import { badRequest, decodeJSON, errForbidden, json, jsonInt, jsonObject, jsonOpt, pathId } from "../platform/errors";
 import { parseMultipart } from "../platform/media";
+import { validTrade } from "../workers/service";
 import type { CreateInput, JobsService } from "./service";
 
 type JobParams = { id?: string };
@@ -75,4 +76,13 @@ export const statusHandler = (s: JobsService) =>
     const id = pathId(params.id, "id");
     const b = jsonObject(await decodeJSON(req));
     return s.setJobStatus(id, p.userId, jsonOpt(b.status, "string") ?? "", jsonOpt(b.code, "string"));
+  });
+
+// GET /api/price-range?trade=: the trade's usual price range (or null), for a trade the customer
+// picked by hand rather than one the AI read from their description.
+export const priceRangeHandler = (s: JobsService) =>
+  handle<unknown>(200, async (req) => {
+    const trade = new URL(req.url).searchParams.get("trade") ?? "";
+    if (!validTrade(trade)) throw badRequest("invalid trade");
+    return s.priceRange(trade);
   });

@@ -13,7 +13,10 @@ CREATE TABLE users (
   role       TEXT NOT NULL CHECK (role IN ('worker','customer')),  -- 'admin' is never stored: it comes from ADMINS
   name       TEXT,                    -- prefilled from the Google account
   photo_url  TEXT,                    -- prefilled from the Google account
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  emergency_name  TEXT CHECK (char_length(emergency_name) BETWEEN 1 AND 60),  -- the user's emergency contact, for SOS
+  emergency_phone TEXT CHECK (emergency_phone ~ '^\+92[1-9][0-9]{7,9}$'),     -- Pakistani mobile or landline, +92 form
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((emergency_name IS NULL) = (emergency_phone IS NULL))
 );
 
 CREATE TABLE worker_profiles (
@@ -103,6 +106,25 @@ CREATE TABLE identity_checks (
 );
 CREATE INDEX ON identity_checks (submitted_at) WHERE status = 'pending';
 
+-- SOS alerts raised by a party during a confirmed or in-progress job. One open alert per person per job:
+-- raising again updates it. Handled alerts stay as a record.
+CREATE TABLE sos_alerts (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  job_id     BIGINT NOT NULL REFERENCES jobs(id),
+  raised_by  BIGINT NOT NULL REFERENCES users(id),
+  lat        DOUBLE PRECISION CHECK (lat BETWEEN -90 AND 90),    -- the phone's position; NULL = none was sent
+  lng        DOUBLE PRECISION CHECK (lng BETWEEN -180 AND 180),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  raised_at  TIMESTAMPTZ NOT NULL DEFAULT now(),                 -- the latest raise
+  handled_at TIMESTAMPTZ,
+  handled_by BIGINT REFERENCES users(id),                        -- the admin who handled it
+  note       TEXT CHECK (char_length(note) <= 500),
+  CHECK ((lat IS NULL) = (lng IS NULL)),
+  CHECK ((handled_at IS NULL) = (handled_by IS NULL))
+);
+CREATE UNIQUE INDEX one_open_alert_per_person_job ON sos_alerts (job_id, raised_by) WHERE handled_at IS NULL;
+CREATE INDEX ON sos_alerts (handled_at);
+
 -- Availability is derived, never stored.
 CREATE VIEW available_workers AS
   SELECT w.* FROM worker_profiles w
@@ -116,4 +138,5 @@ CREATE VIEW available_workers AS
 - Only the *other* party can accept an offer. Accepting sets `start_code`. Only the worker moves `confirmed → in_progress → completed`, and `in_progress` needs the start code, which only the customer is ever sent.
 - `jobs.days` is set when the job is created and never updated. On a multi-day job `agreed_price` is the daily rate; the API adds `total_price = agreed_price × days`. A worker with a team (`team_size > 1`) still holds at most one active job, for the whole job.
 - Only the worker submits their own identity check; only admins read the full number, see the photo and decide, and only a `pending` check can be decided. "Not accepted" clears `cnic_lookup` so the number can be used again. `identity_checks` belongs to the `verification` module; workers reads `verified` through it.
+- A user reads and changes only their own emergency contact; admins see it inside that user's SOS alerts. Only a party of a `confirmed` or `in_progress` job raises an SOS, which never changes the job; only admins list and handle alerts, and only an open alert can be handled. `sos_alerts` belongs to the `safety` module, which reads jobs and users through their modules.
 - Only the job's customer can review, and only when status is `completed`. The overall rating of a review is the average of its three ratings; it is computed, not stored.

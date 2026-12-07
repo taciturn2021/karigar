@@ -7,7 +7,7 @@ Part of the five project documents in `docs/`.
 **Users**
 - **Worker:** limited literacy, speaks Urdu/Punjabi-accented Urdu, has a smartphone. Never has to read or type. Information is shown as icon and number first, a few words of Urdu text second, and a speaker button reads it aloud on demand.
 - **Customer:** literate, in a hurry, wants someone nearby, free now, competent and safe.
-- **Admin:** a small team listed in the server's `ADMINS` setting (never chosen at sign-up). Checks workers' CNIC cards. One screen, `/app/admin`.
+- **Admin:** a small team listed in the server's `ADMINS` setting (never chosen at sign-up). Follows up SOS alerts and checks workers' CNIC cards. One screen, `/app/admin`.
 
 **The five outcomes (all must work, both roles, one flow)**
 
@@ -28,7 +28,9 @@ Part of the five project documents in `docs/`.
 
 **Identity checks:** a worker can send their CNIC number and one photo of the card front from their profile; an admin marks it verified or not accepted (with a preset reason). Verified workers carry an "ID verified" badge. Customers see only the badge.
 
-**Not building:** payments, automatic CNIC checks against NADRA, scheduling for later, worker live GPS tracking, a full admin panel (only identity checks; safety alerts next), native app.
+**Safety (SOS):** every user can save one emergency contact. During a booked job either party can press SOS: the phone offers a call to 15 (police) and a ready-made SMS with their location to the contact, and our team gets an alert on the admin screen to follow up. The other party is not told. The app sends no SMS itself.
+
+**Not building:** payments, automatic CNIC checks against NADRA, scheduling for later, worker live GPS tracking, live location sharing, SMS sent by the app, a full admin panel (only identity checks and safety alerts), native app.
 
 **Never cut:** voice onboarding, the booking constraint, the review step.
 

@@ -77,6 +77,14 @@ export function ProblemConfirm() {
   const [draft, setDraft] = useState(problemDraft.get())
   const [picking, setPicking] = useState(draft.trade === null || draft.trade_confidence < 0.6)
   const update = (patch: Partial<typeof draft>) => setDraft(problemDraft.set(patch))
+  // A trade picked by hand comes without its usual price (only a classified problem brings one): ask for it.
+  const { trade, price_range } = draft
+  useEffect(() => {
+    if (!trade || price_range) return
+    let live = true
+    api.priceRange(trade).then((range) => { if (live && range) setDraft(problemDraft.set({ price_range: range })) }, () => undefined)
+    return () => { live = false }
+  }, [trade, price_range])
 
   if (!me) return null
   if (picking || !draft.trade) return (

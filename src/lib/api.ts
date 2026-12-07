@@ -1,5 +1,5 @@
 // REST client for the contract in docs/2-TRD.md. Every call goes to /api on the same site.
-import type { AdminCheck, CheckReason, Job, JobStatus, Message, OnboardAnswer, OnboardField, OwnCheck, PendingCheck, PriceRange, Problem, RatingParts, Review, Trade, Urgency, User, WorkerCard, WorkerDetail } from '../contract'
+import type { AdminCheck, CheckReason, EmergencyContact, Job, JobStatus, Message, OnboardAnswer, OnboardField, OwnCheck, PendingCheck, Place, PriceRange, Problem, RatingParts, Review, SosAck, SosAlert, SosAlerts, Trade, Urgency, User, WorkerCard, WorkerDetail } from '../contract'
 import { idToken } from './firebase'
 
 export type Me = { user: User; worker: WorkerCard | null }
@@ -22,12 +22,12 @@ export class ApiError extends Error {
 }
 export const isWorkerBusy = (e: unknown) => e instanceof ApiError && (e.code ?? e.message) === 'worker_busy'
 
-/** Sends the request with the sign-in token; an error answer throws ApiError. */
-async function send(method: string, path: string, body?: unknown): Promise<Response> {
+/** Sends the request with the sign-in token; an error answer throws ApiError. `quiet` skips the announcements (the SOS report, which has its own status line and retries). */
+async function send(method: string, path: string, body?: unknown, quiet = false): Promise<Response> {
   const isForm = body instanceof FormData
   const token = await idToken()
   // A failed action (not a background refresh) is announced so the person is told why; see lib/errors.ts.
-  const announce = (e: unknown) => { if (method !== 'GET') window.dispatchEvent(new CustomEvent('rr:error', { detail: e })) }
+  const announce = (e: unknown) => { if (method !== 'GET' && !quiet) window.dispatchEvent(new CustomEvent('rr:error', { detail: e })) }
   const res = await fetch('/api' + path, {
     method,
     headers: {
@@ -40,7 +40,7 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
     // The API answers errors as {"error": code, "message": text}.
     const e = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
     // Signed out or expired: session.ts clears the stored user, which sends the visitor to sign-in.
-    if (res.status === 401) window.dispatchEvent(new Event('rr:signed-out'))
+    if (res.status === 401 && !quiet) window.dispatchEvent(new Event('rr:signed-out'))
     const err = new ApiError(res.status, e.message ?? res.statusText, e.error)
     if (res.status !== 401) announce(err) // a 401 already sends the visitor to sign-in
     throw err
@@ -48,7 +48,10 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
   return res
 }
 
-const http = async <T>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json() as Promise<T>
+const http = async <T>(method: string, path: string, body?: unknown, quiet = false): Promise<T> => {
+  const res = await send(method, path, body, quiet)
+  return (res.status === 204 ? null : res.json()) as Promise<T>
+}
 
 const form = (fields: Record<string, string | Blob | undefined>) => {
   const f = new FormData()
@@ -90,4 +93,12 @@ export const api = {
   checkPhoto: async (workerId: number) => (await send('GET', `/admin/identity-checks/${workerId}/photo`)).blob(),
   decideCheck: (workerId: number, decision: 'verified' | 'rejected', reason?: CheckReason) =>
     http<AdminCheck>('POST', `/admin/identity-checks/${workerId}/decision`, { decision, reason }),
+  /** The usual price for a trade picked by hand (a classified problem brings its own). */
+  priceRange: (trade: Trade) => http<PriceRange>('GET', `/price-range?trade=${trade}`),
+  myContact: () => http<EmergencyContact | null>('GET', '/me/emergency-contact'),
+  saveContact: (c: EmergencyContact) => http<EmergencyContact>('PUT', '/me/emergency-contact', c),
+  removeContact: () => http<null>('DELETE', '/me/emergency-contact'),
+  raiseSos: (jobId: number, at: Place | null) => http<SosAck>('POST', `/jobs/${jobId}/sos`, at ?? {}, true),
+  sosAlerts: () => http<SosAlerts>('GET', '/admin/sos'),
+  handleSos: (id: number, note: string) => http<SosAlert>('POST', `/admin/sos/${id}/handle`, { note }),
 }

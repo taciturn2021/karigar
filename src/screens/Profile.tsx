@@ -9,7 +9,8 @@ import { problemDraft } from '../lib/draft'
 import { useT } from '../lib/i18n'
 import { Link, navigate } from '../lib/router'
 import { errorText } from '../lib/errors'
-import { setMe, useLoad, useRole } from '../lib/session'
+import { rememberContact } from '../lib/sos'
+import { setMe, useLoad, useMe, useRole } from '../lib/session'
 import { CHECK_REASONS, initials, km, rupees, TAGS, TAGS_UR, TRADES } from '../lib/trades'
 
 export function WorkerProfile({ id }: { id: number }) {
@@ -348,6 +349,108 @@ export function EditProfile() {
         </button>
         <Link className="button outline full" href="/worker/onboard"><Icon name="Mic" />{t('Answer the questions again by voice', 'سوالوں کے جواب دوبارہ بول کر دیں')}</Link>
       </form>
+      <EmergencyContactForm />
     </Task>
+  )
+}
+
+/** The customer's own profile: the account and the emergency contact. */
+export function CustomerProfile() {
+  const me = useRole('customer')
+  if (!me) return null
+  const u = me.user
+  return (
+    <Task screen="customer-profile" wide>
+      <div className="profile-strip">
+        <span className="avatar large">{initials(u.name || u.email || '?')}</span>
+        <div className="grow">
+          {u.name && <h2 dir="auto">{u.name}</h2>}
+          {u.phone && <p className="icon-detail"><Icon name="Phone" /><span className="digits" dir="ltr">{u.phone}</span></p>}
+          {u.email && <p className="icon-detail"><Icon name="Mail" /><span dir="ltr">{u.email}</span></p>}
+        </div>
+      </div>
+      <EmergencyContactForm />
+    </Task>
+  )
+}
+
+/** The profile page: workers see their public profile, customers their account. */
+export function ProfilePage() {
+  return useMe()?.user.role === 'customer' ? <CustomerProfile /> : <OwnProfile />
+}
+
+/**
+ * One emergency contact (a name and a Pakistani phone number) to message from the SOS panel during a
+ * job. Only the user sees it here; our team sees it only if the user raises an SOS.
+ */
+function EmergencyContactForm() {
+  const t = useT()
+  const uid = useMe()?.user.id ?? 0
+  const saved = useLoad(() => api.myContact(), [])
+  const [name, setName] = useState<string | null>(null) // null: not edited, the saved value shows
+  const [phone, setPhone] = useState<string | null>(null)
+  const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
+  const [why, setWhy] = useState<unknown>(null)
+  const title = <h2 id="emergency-contact">{t('Emergency contact', 'ہنگامی رابطہ')}</h2>
+  const intro = <p>{t('Someone you trust. If you press SOS during a job, you can send them a message with your location in one tap.', 'کوئی جس پر آپ بھروسہ کرتے ہوں۔ کام کے دوران ایس او ایس دبانے پر آپ ایک بٹن سے انہیں اپنی جگہ کے ساتھ میسج بھیج سکتے ہیں۔')}</p>
+  const s = saved.state
+  if (s.status === 'loading') return <section className="panel emergency" aria-labelledby="emergency-contact">{title}{intro}<Skeletons count={1} /></section>
+  if (s.status === 'error') return (
+    <section className="panel emergency" aria-labelledby="emergency-contact">
+      {title}{intro}
+      <Alert tone="error" title={t('Couldn’t load this', 'یہ نہیں کھل سکا')} />
+      <button className="button outline full" type="button" onClick={saved.reload}><Icon name="RefreshCw" />{t('Try again', 'دوبارہ کوشش')}</button>
+    </section>
+  )
+  const c = s.data
+  const shownName = name ?? c?.name ?? ''
+  const shownPhone = phone ?? c?.phone ?? ''
+  const done = (next: typeof c, message: string) => {
+    rememberContact(uid, next)
+    setName(null)
+    setPhone(null)
+    setState('idle')
+    toast(message)
+    saved.reload()
+  }
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    if (!shownName.trim() || !shownPhone.trim()) return
+    setState('saving')
+    try {
+      done(await api.saveContact({ name: shownName.trim(), phone: shownPhone.trim() }), t('Emergency contact saved', 'ہنگامی رابطہ محفوظ ہو گیا'))
+    } catch (err) {
+      setWhy(err)
+      setState('error')
+    }
+  }
+  async function remove() {
+    setState('saving')
+    try {
+      await api.removeContact()
+      done(null, t('Emergency contact removed', 'ہنگامی رابطہ ہٹا دیا'))
+    } catch (err) {
+      setWhy(err)
+      setState('error')
+    }
+  }
+  return (
+    <section className="panel emergency" aria-labelledby="emergency-contact">
+      {title}{intro}
+      <form className="stack" onSubmit={save} noValidate>
+        {state === 'error' && <Alert tone="error" title={t('Not saved', 'محفوظ نہیں ہوا')} text={errorText(why, t)} />}
+        <label className="field" htmlFor="ec-name">{t('Name', 'نام')}
+          <input id="ec-name" dir="auto" autoComplete="off" maxLength={60} value={shownName} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="field" htmlFor="ec-phone">{t('Phone number', 'فون نمبر')}
+          <input id="ec-phone" className="digits" dir="ltr" type="tel" inputMode="tel" autoComplete="off" placeholder="0300 1234567" maxLength={20}
+            value={shownPhone} onChange={(e) => setPhone(e.target.value)} />
+        </label>
+        <button className="button full" type="submit" disabled={state === 'saving' || !shownName.trim() || !shownPhone.trim()}>
+          <Icon name={state === 'saving' ? 'LoaderCircle' : 'Check'} />{t('Save emergency contact', 'ہنگامی رابطہ محفوظ کریں')}
+        </button>
+        {c && <button className="button ghost" type="button" disabled={state === 'saving'} onClick={remove}><Icon name="X" />{t('Remove', 'ہٹائیں')}</button>}
+      </form>
+    </section>
   )
 }

@@ -36,6 +36,7 @@ const routes = (): [string, Who][] => [
   [`/app/jobs/${ids.job}`, 'customer'], [`/app/jobs/${ids.job}/offer`, 'customer'], [`/app/jobs/${ids.job}/status`, 'customer'],
   [`/app/jobs/${ids.job}/cancel`, 'customer'], [`/app/jobs/${ids.job}/review`, 'customer'],
   [`/app/jobs/${ids.confirmed}/status`, 'customer'], [`/app/jobs/${ids.confirmed}`, 'customer'],
+  ['/app/profile', 'customer'], [`/app/jobs/${ids.confirmed}`, 'worker'],
   ['/app', 'worker'], ['/app/jobs', 'worker'], [`/app/jobs/${ids.job}`, 'worker'], [`/app/jobs/${ids.job}/status`, 'worker'],
   [`/app/jobs/${ids.confirmed}/status`, 'worker'],
   ['/app/profile', 'worker'], ['/app/profile/edit', 'worker'],

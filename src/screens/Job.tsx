@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Hero } from '../components/Hero'
+import { SosButton } from '../components/Sos'
 import { Icon } from '../components/Icon'
 import { JobAside, Task } from '../components/Task'
 import { Alert, AudioMessage, Badge, DayPrice, FairPriceMeter, JobCard, Keypad, Skeletons, StarRow, StatePanel, Timeline, useRatingLabels } from '../components/ui'
@@ -11,6 +12,7 @@ import { useT } from '../lib/i18n'
 import { Link, navigate, Redirect } from '../lib/router'
 import { useLoad, useMe } from '../lib/session'
 import { fairPrice } from '../lib/fairprice'
+import { rememberedJob, sosJob, sosStatus } from '../lib/sos'
 import { isActive, rupees } from '../lib/trades'
 
 type Loaded = { job: Job; messages: Message[]; price_range: PriceRange }
@@ -23,16 +25,19 @@ function TeamPriceNote({ job }: { job: Job }) {
   return <p className="caption muted">{t(`Price for the whole team of ${n}`, `${n} افراد کی پوری ٹیم کی قیمت`)}</p>
 }
 
-/** Loads a job for whoever is signed in, with shared loading and error states. */
-function JobPage({ id, screen, poll, children }: { id: number; screen: string; poll?: number; children: (data: Loaded, me: Me, reload: () => void) => ReactNode }) {
+/** Loads a job for whoever is signed in, with shared loading and error states. `sos`: the screen offers SOS. */
+function JobPage({ id, screen, poll, sos = false, children }: { id: number; screen: string; poll?: number; sos?: boolean; children: (data: Loaded, me: Me, reload: () => void) => ReactNode }) {
   const me = useMe()
   const job = useLoad(() => api.getJob(id), [id, me?.user.id], poll)
   const t = useT()
   if (!me) return <Redirect to={`/login?next=${encodeURIComponent(location.pathname)}`} />
   const worker = me.user.role === 'worker'
   if (job.state.status === 'loading') return <Task screen={screen} worker={worker}><Skeletons count={2} /></Task>
+  // The job could not be loaded (no network, server down): SOS still works from what this tab kept.
+  const kept = sos ? rememberedJob(id) : undefined
   if (job.state.status === 'error') return (
     <Task screen={screen} worker={worker}>
+      {kept && <SosButton job={kept} />}
       <StatePanel kind="error" title={t('Couldn’t load this job', 'کام نہیں مل سکا')} text={errorText(job.state.error, t)} />
       {(job.state.error as { status?: number }).status === 404
         ? <Link className="button full" href="/app/jobs"><Icon name="BriefcaseBusiness" />{t('See your jobs', 'اپنے کام دیکھیں')}</Link>
@@ -123,7 +128,7 @@ export function Chat({ id }: { id: number }) {
   useEffect(() => { if (role === 'worker') rec.prepare() }, [role])
 
   return (
-    <JobPage id={id} screen="15-customer-chat" poll={4000}>
+    <JobPage id={id} screen="15-customer-chat" poll={4000} sos>
       {({ job, messages, price_range }, me, reload) => {
         const worker = me.user.role === 'worker'
         const first = job.worker.name
@@ -163,6 +168,7 @@ export function Chat({ id }: { id: number }) {
         )
         return (
           <Task screen={worker ? '16-worker-chat' : '15-customer-chat'} worker={worker} prompt="chat" aside={<JobAside job={job} worker={worker} />}>
+            {sosStatus(job.status) && <SosButton job={sosJob(job, me.user.id)} />}
             <Timeline status={job.status} />
             {job.status === 'requested' && (worker
               ? <Hero tone="wait" icon="Banknote" title={t('Send your price', 'اپنی قیمت بھیجیں')}
@@ -332,7 +338,7 @@ export function JobStatus({ id }: { id: number }) {
   const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
   const t = useT()
   return (
-    <JobPage id={id} screen="19-customer-job" poll={5000}>
+    <JobPage id={id} screen="19-customer-job" poll={5000} sos>
       {({ job }, me, reload) => {
         const worker = me.user.role === 'worker'
         const first = job.worker.name
@@ -378,6 +384,7 @@ export function JobStatus({ id }: { id: number }) {
           return (
             <Task screen={job.status === 'in_progress' ? '21-worker-complete' : '20-worker-job'} worker prompt="done"
               aside={<JobAside job={job} worker />}>
+              {sosStatus(job.status) && <SosButton job={sosJob(job, me.user.id)} />}
               <Timeline status={job.status} />
               {hero}
               <JobCard job={job} worker />
@@ -411,6 +418,7 @@ export function JobStatus({ id }: { id: number }) {
                     : t('Please leave a review. It helps the next customer.', 'ریویو ضرور دیں۔ اس سے اگلے گاہک کو مدد ملتی ہے۔')} />
         return (
           <Task screen="19-customer-job" aside={<JobAside job={job} worker={false} />}>
+            {sosStatus(job.status) && <SosButton job={sosJob(job, me.user.id)} />}
             <Timeline status={job.status} />
             {hero}
             {job.status === 'confirmed' && job.start_code && (

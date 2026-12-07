@@ -19,6 +19,22 @@ export type Basic = { name: string | null; photo_url: string | null };
 
 export const errNoSession = new ApiError(401, "no_session", "call POST /api/auth/session after signing in");
 
+// EmergencyContact is the one person a user wants told in an emergency. It goes only to the user
+// themself and to admins looking at an SOS alert, never into User (which the other party of a job sees).
+export type EmergencyContact = { name: string; phone: string };
+
+export const errInvalidPhone = new ApiError(400, "invalid_phone", "the phone number must be a Pakistani mobile or landline number");
+
+// normalisePhone reads a Pakistani number as people write it (03001234567, +92 300 1234567,
+// 0092-300-1234567, 051-1234567) and returns it as +92 followed by the national number, or null.
+// Mobile numbers are 3 and nine more digits; landlines are an area code and number, 8 to 10 digits.
+export function normalisePhone(raw: string): string | null {
+  const m = /^(?:\+92|0092|92|0)([1-9]\d{7,9})$/.exec(raw.replace(/[\s().-]/g, ""));
+  if (!m) return null;
+  if (m[1].startsWith("3") && m[1].length !== 10) return null;
+  return "+92" + m[1];
+}
+
 const userCols = "id, email, phone, role, name, photo_url";
 
 // AdminRule is the part of the settings that says who is an admin (config() fits it).
@@ -141,6 +157,38 @@ export class IdentityService {
   async users(ids: number[]): Promise<Map<number, User>> {
     const { rows } = await this.db.query<User>(`SELECT ${userCols} FROM users WHERE id = ANY($1)`, [ids]);
     return new Map(rows.map((u) => [u.id, u]));
+  }
+
+  // emergencyContacts returns the saved contact of each id that has one.
+  async emergencyContacts(ids: number[]): Promise<Map<number, EmergencyContact>> {
+    const { rows } = await this.db.query<EmergencyContact & { id: number }>(
+      "SELECT id, emergency_name AS name, emergency_phone AS phone FROM users WHERE id = ANY($1) AND emergency_phone IS NOT NULL",
+      [ids],
+    );
+    return new Map(rows.map((r) => [r.id, { name: r.name, phone: r.phone }]));
+  }
+
+  // emergencyContact returns the user's own contact, or null when none is saved.
+  async emergencyContact(id: number): Promise<EmergencyContact | null> {
+    return (await this.emergencyContacts([id])).get(id) ?? null;
+  }
+
+  // setEmergencyContact saves (or replaces) the user's contact: a name of 1 to 60 characters and a
+  // Pakistani phone number, stored in +92 form.
+  async setEmergencyContact(id: number, name: string, phone: string): Promise<EmergencyContact> {
+    name = name.trim();
+    const n = [...name].length;
+    if (n < 1 || n > 60) throw badRequest("name is required (max 60 characters)");
+    const normal = normalisePhone(phone);
+    if (!normal) throw errInvalidPhone;
+    const { rowCount } = await this.db.query("UPDATE users SET emergency_name = $2, emergency_phone = $3 WHERE id = $1", [id, name, normal]);
+    if (rowCount === 0) throw errNotFound;
+    return { name, phone: normal };
+  }
+
+  // clearEmergencyContact removes the user's contact (nothing happens if none is saved).
+  async clearEmergencyContact(id: number): Promise<void> {
+    await this.db.query("UPDATE users SET emergency_name = NULL, emergency_phone = NULL WHERE id = $1", [id]);
   }
 
   // setName sets the user's display name (workers confirm it during onboarding).

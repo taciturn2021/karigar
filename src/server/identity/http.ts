@@ -1,6 +1,6 @@
 import { mustPrincipal, type Handler } from "../platform/api";
 import { bearerToken } from "../platform/auth";
-import { badRequest, decodeJSON, json } from "../platform/errors";
+import { badRequest, decodeJSON, json, jsonObject, jsonOpt } from "../platform/errors";
 import type { IdentityService, User } from "./service";
 
 // WorkerCardFunc returns the caller's WorkerCard, or null if they have no worker profile.
@@ -39,3 +39,23 @@ export function meHandler(ids: IdentityService, workerCard: WorkerCardFunc): Han
     return me({ ...(await ids.get(p.userId)), role: p.role }, workerCard);
   };
 }
+
+// GET, PUT {name, phone} and DELETE /api/me/emergency-contact (auth: true): the caller's own contact only.
+export const getContactHandler =
+  (ids: IdentityService): Handler<unknown> =>
+  async (_req, ctx) =>
+    json(200, await ids.emergencyContact(mustPrincipal(ctx).userId));
+
+export const putContactHandler =
+  (ids: IdentityService): Handler<unknown> =>
+  async (req, ctx) => {
+    const b = jsonObject(await decodeJSON(req));
+    return json(200, await ids.setEmergencyContact(mustPrincipal(ctx).userId, jsonOpt(b.name, "string") ?? "", jsonOpt(b.phone, "string") ?? ""));
+  };
+
+export const deleteContactHandler =
+  (ids: IdentityService): Handler<unknown> =>
+  async (_req, ctx) => {
+    await ids.clearEmergencyContact(mustPrincipal(ctx).userId);
+    return json(204, null);
+  };

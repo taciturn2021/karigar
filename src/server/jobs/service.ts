@@ -17,6 +17,7 @@ import {
   statusCancelled,
   statusConfirmed,
   statusCompleted,
+  statusInProgress,
   statusRequested,
   type Row,
 } from "./booking";
@@ -38,6 +39,7 @@ export type Job = {
   agreed_price: number | null; // the daily rate when days > 1
   total_price: number | null; // agreed_price * days, null until a price is agreed
   start_code: string | null; // only the customer gets it, and only while the job is confirmed
+  location: { lat: number; lng: number } | null; // the job address; only while confirmed or in progress
   brief_ur: string | null;
   brief_audio_url: string | null;
   created_at: string;
@@ -126,6 +128,7 @@ export class JobsService {
 
   // build assembles Jobs as viewerId sees them, with three batched lookups (users, worker cards,
   // reviewed flags). The start code goes to the job's customer only: the worker must hear it from them.
+  // The address goes to both parties once the job is booked (the worker goes there; SOS points to it).
   async build(rows: Row[], viewerId: number): Promise<Job[]> {
     if (rows.length === 0) return [];
     const users = await this.d.users.users(rows.map((r) => r.customer_id));
@@ -147,6 +150,7 @@ export class JobsService {
       agreed_price: r.agreed_price,
       total_price: r.agreed_price === null ? null : r.agreed_price * r.days,
       start_code: viewerId === r.customer_id && r.status === statusConfirmed ? r.start_code : null,
+      location: r.status === statusConfirmed || r.status === statusInProgress ? { lat: r.lat, lng: r.lng } : null,
       brief_ur: r.brief_ur,
       brief_audio_url: r.brief_audio_url,
       created_at: r.created_at.toISOString(),
@@ -323,6 +327,12 @@ export class JobsService {
   async setTranscript(messageId: number, body: string, suggestedPrice: number | null): Promise<void> {
     const { rowCount } = await this.d.db.query(`UPDATE messages SET body = $2, suggested_price = $3 WHERE id = $1 AND kind = 'voice'`, [messageId, body, suggestedPrice]);
     if (rowCount === 0) throw errNotFound;
+  }
+
+  // rows returns jobs by id without a party check, for modules that check access themselves (safety).
+  async rows(ids: number[]): Promise<Map<number, Row>> {
+    const { rows } = await this.d.db.query<Row>(`SELECT ${rowCols} FROM jobs WHERE id = ANY($1)`, [ids]);
+    return new Map(rows.map((r) => [r.id, r]));
   }
 
   // jobRow returns a job without a party check. For the queue, never for HTTP handlers.

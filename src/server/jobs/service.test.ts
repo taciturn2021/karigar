@@ -97,7 +97,7 @@ describe("create", () => {
     expect(job).toMatchObject({ status: statusRequested, customer: { id: c, role: "customer" }, worker: { id: w, trade: "plumber" }, reviewed: false });
     expect(Object.keys(job)).toEqual([
       "id", "customer", "worker", "trade", "description", "urgency", "photo_url", "status", "days", "agreed_price", "total_price", "start_code",
-      "brief_ur", "brief_audio_url", "created_at", "completed_at", "reviewed",
+      "location", "brief_ur", "brief_audio_url", "created_at", "completed_at", "reviewed",
     ]);
     expect(job).toMatchObject({ days: 1, agreed_price: null, total_price: null });
     expect(job.created_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);

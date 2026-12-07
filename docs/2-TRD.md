@@ -66,8 +66,13 @@ All AI is plain HTTP (`fetch`) from `src/server/ai`. No Python service: we call 
 - **Card photo:** JPEG/PNG/WebP checked by content, at most 8 MB, stored under `PRIVATE_DIR/cnic/<random>`, never under `/media`. Served only by the admin photo route with the stored type, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. A resubmission deletes the old file. Submissions are limited to 5 an hour per user.
 - Submissions and decisions are logged as `identity check: worker <id> submitted a card` / `... verified|rejected (<reason>) by admin <id>`.
 
+**Safety (SOS)**
+- **Emergency contact:** one per user (`users.emergency_name`, `users.emergency_phone`), returned only by `/me/emergency-contact` and to admins inside that user's SOS alerts. Never part of `User`, so the other party of a job never gets it.
+- **SOS:** a party of a `confirmed` or `in_progress` job raises it from the job screen. The phone shows the help panel at once (call 15, an `sms:` link to the emergency contact with the location as a Google Maps link) without waiting for the server, using the contact and job kept on the phone; it then posts `/jobs/{id}/sos` with the position (browser geolocation, 5 s at most; otherwise none, and the alert falls back to the job address) and retries a failed post with backoff (2, 4, 8, 16, 30 s) while the panel is open. The app sends no SMS itself.
+- An SOS changes nothing about the job. Raising again while the alert is open updates it (unique index on `(job_id, raised_by)` for open alerts). Admins see open alerts on `/app/admin` (polled every 5 s) and mark them handled. Logged as `sos: alert <id> raised|raised again on job <id> by user <id>` and `sos: alert <id> handled by admin <id>`, ids only.
+
 **Module rule (modular monolith)**
-- `src/server/{identity,workers,verification,jobs,problems,reviews}`; each exposes one `Service` class. Modules talk only through `Service` methods; `src/server/app.ts` builds them and wires their dependencies.
+- `src/server/{identity,workers,verification,jobs,problems,reviews,safety}`; each exposes one `Service` class. Modules talk only through `Service` methods; `src/server/app.ts` builds them and wires their dependencies.
 - Each module owns its tables. One documented exception: the view `available_workers` reads `jobs`.
 - `src/server/ai` is the AI gateway client. `src/server/platform` holds config, db, redis, auth, rate limits, media upload, errors and the queue client. `src/server/tasks` holds the BullMQ handlers and the worker.
 - `src/app` holds the pages and the API route files; `src/screens` and `src/components` the UI; `src/lib` the browser-side API client, Firebase sign-in and helpers.
@@ -127,6 +132,7 @@ type Job = { id: number; customer: User; worker: WorkerCard; trade: Trade; descr
              agreed_price: number | null; // the daily rate when days > 1
              total_price: number | null;  // agreed_price × days; null until a price is agreed
              start_code: string | null;   // 4 digits, made when an offer is accepted; only the customer gets it, only while confirmed
+             location: Place | null;      // the job address; to both parties, only while confirmed or in progress
              brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; filled in by the queue
              created_at: string; completed_at: string | null; reviewed: boolean };
 type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | 'voice' | 'offer';
@@ -143,6 +149,17 @@ type OwnCheck = { available: boolean; status: CheckStatus; cnic_masked: string |
 type PendingCheck = { worker_id: number; name: string; trade: Trade; area: string | null; submitted_at: string };
 type AdminCheck = PendingCheck & { status: 'pending' | 'verified' | 'rejected'; cnic: string | null;   // 12345-1234567-1
                   has_photo: boolean; reason: CheckReason | null; decided_at: string | null };
+
+type Place = { lat: number; lng: number };
+type EmergencyContact = { name: string; phone: string };   // phone in +92 form: +923001234567
+type SosAck = { id: number; raised_at: string };
+type SosParty = { id: number; name: string | null; role: 'worker' | 'customer'; phone: string | null };
+type SosAlert = { id: number; job: { id: number; trade: Trade; status: JobStatus };
+                  raised_by: SosParty; other: SosParty; emergency_contact: EmergencyContact | null;   // the raiser's
+                  location: Place & { source: 'position' | 'job' };   // the phone's position, or the job address
+                  raised_at: string; handled_at: string | null;
+                  handled_by: { id: number; name: string | null } | null; note: string | null };
+type SosAlerts = { open: SosAlert[]; handled: SosAlert[] };
 ```
 
 | Method | Path | Body | Returns |
@@ -168,6 +185,13 @@ type AdminCheck = PendingCheck & { status: 'pending' | 'verified' | 'rejected'; 
 | GET | `/admin/identity-checks/{worker_id}` | — | `AdminCheck` (admin only) |
 | GET | `/admin/identity-checks/{worker_id}/photo` | — | The card photo (admin only, `no-store`, `nosniff`) |
 | POST | `/admin/identity-checks/{worker_id}/decision` | `{decision: 'verified' \| 'rejected', reason?}` | `AdminCheck`. `reason` is required for `rejected`. Not waiting → **409** `not_pending` |
+| GET | `/price-range?trade=` | — | `PriceRange` for the trade (`null` with fewer than 3 completed jobs), for a trade picked by hand. Bad trade → **400** |
+| GET | `/me/emergency-contact` | — | `EmergencyContact \| null`, the caller's own |
+| PUT | `/me/emergency-contact` | `{name, phone}` | `EmergencyContact`. `name` 1 to 60 characters (**400** `bad_request`); `phone` a Pakistani mobile or landline (`03001234567`, `+92 300 1234567`, `051-1234567`; spaces and dashes allowed), stored as `+92…` (**400** `invalid_phone`) |
+| DELETE | `/me/emergency-contact` | — | 204 |
+| POST | `/jobs/{id}/sos` | `{lat?, lng?}` (both or neither; body may be empty) | `SosAck`: **201** new alert, **200** when the caller's open alert on this job was raised again (time moves on; a new position replaces the old, none keeps it). Party only (else **404**), job `confirmed` or `in_progress` (else **409** `job_not_active`). Bad position → **400**. Limit 60 per 10 minutes per user. The job and the other party see nothing |
+| GET | `/admin/sos` | — | `SosAlerts`: open alerts newest first, the last 20 handled (admin only) |
+| POST | `/admin/sos/{id}/handle` | `{note?}` (up to 500 characters) | `SosAlert`, now handled (admin only). Already handled → **409** `already_handled` |
 | POST | `/jobs/{id}/review` | multipart: `quality`, `punctuality`, `price` (each 1 to 5, all required), optional `audio`, optional `body` | `Review` |
 
 Also `GET /api/healthz` (no auth): `200` with the Postgres and Redis status, `503` when either is down.

@@ -4,7 +4,7 @@ import { createApi } from "../platform/api";
 import { errNotFound } from "../platform/errors";
 import { testDb, testRedis } from "../testutil";
 import { meHandler, sessionHandler, type WorkerCardFunc } from "./http";
-import { IdentityService, isAdmin, type AdminRule } from "./service";
+import { IdentityService, isAdmin, normalisePhone, type AdminRule } from "./service";
 import { devVerifier, firebaseVerifier, verifierFromConfig, type Token, type Verifier } from "./verifier";
 
 // fakeVerifier maps "tok:<uid>" to a fixed Token; extra holds explicit per-token overrides.
@@ -317,5 +317,39 @@ describe("verifierFromConfig", () => {
   it("firebase verifier works without credentials and rejects garbage", async () => {
     await expect(firebaseVerifier(pid)("not-a-token")).rejects.toThrow();
     expect(() => firebaseVerifier("")).toThrow();
+  });
+});
+
+describe("emergency contact", () => {
+  it("reads Pakistani numbers as people write them and stores the +92 form", () => {
+    for (const [raw, want] of [
+      ["03001234567", "+923001234567"],
+      ["+923001234567", "+923001234567"],
+      ["+92 300 1234567", "+923001234567"],
+      ["0300-1234567", "+923001234567"],
+      ["0092 300 123 4567", "+923001234567"],
+      ["923001234567", "+923001234567"],
+      ["051-1234567", "+92511234567"],
+      ["(042) 35123456", "+924235123456"],
+    ]) expect(normalisePhone(raw), raw).toBe(want);
+    for (const bad of ["", "15", "1234567", "0300123456", "030012345678", "+913001234567", "+92 0300 1234567", "0300 123456x", "300 1234567", "+44 20 7946 0958", "0512345"]) {
+      expect(normalisePhone(bad), bad).toBeNull();
+    }
+  });
+
+  it("is saved, replaced and removed on the user, and never part of User", async () => {
+    const s = await newSvc();
+    const u = await s.session("tok:ec", "customer");
+    expect(await s.emergencyContact(u.id)).toBeNull();
+    await expect(s.setEmergencyContact(u.id, "Amma", "0300 12345")).rejects.toMatchObject({ status: 400, code: "invalid_phone" });
+    await expect(s.setEmergencyContact(u.id, "  ", "03001234567")).rejects.toMatchObject({ status: 400, code: "bad_request" });
+    await expect(s.setEmergencyContact(u.id, "x".repeat(61), "03001234567")).rejects.toMatchObject({ status: 400, code: "bad_request" });
+    expect(await s.setEmergencyContact(u.id, " Amma ", "0300-1234567")).toEqual({ name: "Amma", phone: "+923001234567" });
+    expect(await s.setEmergencyContact(u.id, "Bhai", "051 1234567")).toEqual({ name: "Bhai", phone: "+92511234567" });
+    expect(await s.emergencyContact(u.id)).toEqual({ name: "Bhai", phone: "+92511234567" });
+    expect(Object.keys(await s.get(u.id)).sort()).toEqual(["email", "id", "name", "phone", "photo_url", "role"]);
+    expect(Object.keys((await s.users([u.id])).get(u.id)!).sort()).toEqual(["email", "id", "name", "phone", "photo_url", "role"]);
+    await s.clearEmergencyContact(u.id);
+    expect(await s.emergencyContact(u.id)).toBeNull();
   });
 });
