@@ -1,6 +1,6 @@
 # 3. App Flow — Roshan Rozgar
 
-Part of the six planning documents in `docs/`. Give all six to your AI coding assistant before asking it to build.
+Part of the five project documents in `docs/`.
 
 Worker screens show icon and number first, a few words of Urdu second, and a speaker button that reads the screen or item aloud on tap. Nothing speaks by itself except the onboarding questions and a ringtone for a new job. One primary action per screen.
 

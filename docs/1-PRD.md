@@ -1,6 +1,6 @@
 # 1. Product Requirements — Roshan Rozgar
 
-Part of the six planning documents in `docs/`. Give all six to your AI coding assistant before asking it to build.
+Part of the five project documents in `docs/`.
 
 **What:** a mobile-first web app that connects households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic) in Islamabad/Rawalpindi.
 
@@ -21,11 +21,11 @@ Part of the six planning documents in `docs/`. Give all six to your AI coding as
 **Customer-depth features (in this order; cut from the bottom)**
 1. Price range for the trade before hiring (from completed jobs)
 2. Trust card: verified reviews, AI summary, jobs done
-3. Live job status over WebSocket
+3. Job status that keeps itself up to date (open screens refresh every 4 to 5 seconds)
 4. Photo of the problem → trade *(stretch)*
 5. Map of nearby workers, Leaflet *(stretch)*
 
-**Not building:** payments, phone/SMS login, CNIC verification, scheduling for later, worker live GPS tracking, admin panel, native app.
+**Not building:** payments, CNIC verification, scheduling for later, worker live GPS tracking, admin panel, native app.
 
 **Never cut:** voice onboarding, the booking constraint, the review step.
 

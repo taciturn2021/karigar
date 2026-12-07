@@ -1,40 +1,105 @@
 # Roshan Rozgar (روشن روزگار)
 
-A hyper-local marketplace connecting households with nearby skilled trade workers. Built for the CUI Tech Fest AI Web Forge hackathon.
+A hyper-local marketplace connecting households with nearby skilled trade workers (electrician, plumber, AC technician, carpenter, mechanic). Workers sign up by answering four spoken Urdu questions; customers describe a problem by voice, text or photo, pick a nearby free worker, agree a price in a voice-note chat and leave a review. Built for the CUI Tech Fest AI Web Forge hackathon.
 
-## Run it
+## Stack
+
+Next.js (App Router) + React + TypeScript, plain CSS · Firebase Auth (phone, Google, email/password) · Postgres 16 (`pg`) · Redis 7 · BullMQ · Vercel AI Gateway · Leaflet · Docker Compose.
+
+One Next.js project serves the pages and the REST API. The same Docker image also runs as the background worker for slow AI tasks.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `src/app` | Pages and the API route files (`src/app/api`) |
+| `src/screens`, `src/components`, `src/styles` | The UI |
+| `src/lib` | Browser-side API client, Firebase sign-in, helpers |
+| `src/server` | Server modules: `identity`, `workers`, `jobs`, `problems`, `reviews`, `ai`, `platform` (config, db, redis, auth, rate limits, media, queue), `tasks` (queue worker) |
+| `src/contract.ts` | API types shared by the screens |
+| `public` | Spoken prompts, pictures, icon |
+| `db/schema.sql`, `db/seed.sql` | Database schema and demo data |
+| `e2e` | Playwright end-to-end tests |
+| `scripts/test-local.sh` | Runs the Vitest suite against throwaway containers |
+| `docs` | Product, technical, flow, UI and schema documents |
+
+## Run with Docker
 
 ```bash
-cp .env.example .env   # then put the Vercel AI Gateway key in .env
-docker compose up --build
+cp .env.example .env   # then fill in the AI Gateway key and the Firebase settings
+docker compose up -d --build
 ```
 
-| What | Where |
-|---|---|
-| Web app | http://localhost:5173 |
-| API | http://localhost:8080/api/healthz |
-| Queue dashboard | http://localhost:8081 |
+Site and API: http://localhost:3000 (health check: http://localhost:3000/api/healthz).
 
-After changing `backend/db/schema.sql`, reset the database with `docker compose down -v`.
+Load the demo data (safe to run twice):
 
-The API exits at startup unless `.env` has `FIREBASE_PROJECT_ID` (the team's Firebase project). For local testing without Firebase, set `AUTH_DEV=1` instead and send `Authorization: Bearer dev:<any-name>`; never set that on a deployed server.
+```bash
+docker compose exec -T postgres psql -U roshan -d roshan < db/seed.sql
+```
+
+The schema in `db/schema.sql` is applied only when the database volume is first created. After changing it, reset with `docker compose down -v` (this deletes all data).
+
+The server refuses to start unless `.env` has `FIREBASE_PROJECT_ID` or `AUTH_DEV=1` (see Dev sign-in).
+
+## Run locally
+
+Needs Node 24 and Docker (for Postgres and Redis).
+
+```bash
+npm ci
+docker compose up -d postgres redis   # published on 127.0.0.1:5432 and 127.0.0.1:6379
+npm run dev                           # http://localhost:3000
+```
+
+`next dev` reads `.env` from the repository root. The default `DATABASE_URL` and `REDIS_ADDR` point at the compose containers. Queued AI tasks (transcripts, Urdu speech, review tags) run only in a worker: start with `RUN_WORKER=1 npm run dev` to run it in the same process.
+
+## Settings
+
+Every setting is listed with a one-line description in [`.env.example`](.env.example). The main ones:
+
+- `AI_GATEWAY_API_KEY` and the model names (`STT_MODEL`, `LLM_MODEL`, `JEV_MODEL`, `TTS_MODEL` and fallbacks)
+- `FIREBASE_PROJECT_ID` (server) and `NEXT_PUBLIC_FIREBASE_*` (browser; written into the page code at build time, so rebuild after changing them)
+- `CORS_ORIGINS` for extra browser origins allowed to call the API
+- `POSTGRES_PASSWORD` for the compose database on a server
 
 ## Tests
 
 ```bash
-backend/scripts/test-local.sh
+npm test        # Vitest: unit and API tests against throwaway Postgres 16 + Redis 7 containers (needs Docker)
+npm run lint    # oxlint
+npm run typecheck
 ```
 
-Runs `go vet` and the full Go suite with the race detector against throwaway Postgres and Redis containers. It needs only Docker. It includes the double-booking race test (two simultaneous accepts for one worker, exactly one confirms) and an end-to-end test of the whole flow.
+The Vitest suite includes the double-booking race test: two simultaneous accepts for one worker, exactly one confirms.
 
-## Stack
+End-to-end tests run against a stack built with dev sign-in:
 
-React + Vite + TypeScript (plain CSS) · Firebase Auth (phone, Google, email/password) · Go (stdlib `net/http`, `pgx`, `asynq`) · Postgres 16 · Redis 7 · Docker Compose.
-Planning documents are in [`docs/`](docs/). Frontend integration notes are in [`HUMZA-INTEGRATE.md`](HUMZA-INTEGRATE.md).
+```bash
+AUTH_DEV=1 NEXT_PUBLIC_DEV_AUTH=e2e docker compose up -d --build
+npm run e2e     # Playwright; npx playwright install chromium once, or E2E_CHANNEL=chrome
+```
 
-## AI services and tools
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, build and the Vitest suite. It is started by hand only.
 
-Every model is called through Vercel AI Gateway, from one Go module (`backend/internal/ai`).
+## Dev sign-in
+
+For local testing without Firebase, set `AUTH_DEV=1` on the server. The API then accepts `Authorization: Bearer dev:<any-name>`. Building with `NEXT_PUBLIC_DEV_AUTH=<name>` makes the sign-in pages use such tokens instead of Firebase. Never set either on a deployed server.
+
+Demo sign-in with Firebase uses test phone numbers, so no SMS is sent: worker `+92 300 0000001`, customer `+92 300 0000002`, code `123456` for both.
+
+## Deployment
+
+- One image, two roles: `app` serves the site, the API and `/media` on port 3000; `worker` is the same image with `RUN_WORKER=1`. Both need the same Postgres, Redis and media volume. `docker compose up -d --build` on a server runs the whole stack.
+- Set `POSTGRES_PASSWORD`, `FIREBASE_PROJECT_ID`, the `NEXT_PUBLIC_FIREBASE_*` values and `AI_GATEWAY_API_KEY` in `.env`. Leave `AUTH_DEV` and `NEXT_PUBLIC_DEV_AUTH` empty.
+- TLS is not handled by the app. Put a TLS-terminating proxy or tunnel in front of port 3000 if you need HTTPS; which one is the deployer's choice. Add the public domain to Firebase Authentication's authorized domains.
+- Client IP for the per-IP rate limit: the app trusts the `CF-Connecting-IP` header when present (a Cloudflare tunnel sets it), otherwise it uses the last `X-Forwarded-For` entry. Behind any other proxy, make sure clients cannot send their own `CF-Connecting-IP` (strip or overwrite it at the proxy).
+- Uploads are limited to 20 MiB. A proxy in front must allow bodies of at least 25 MB.
+- Media files are stored on the `media` volume, not in object storage.
+
+## AI services
+
+Every model is called through Vercel AI Gateway, from one module (`src/server/ai`).
 
 | Step | Model | Fallback |
 |---|---|---|
@@ -45,21 +110,17 @@ Every model is called through Vercel AI Gateway, from one Go module (`backend/in
 
 Speech-to-text comparison on the same Urdu clip (one run each): the Microsoft model returned Urdu script in 1.9 s; the Gemini model took 3.6 s and returned Hindi script, which then needs one more model call to convert. The browser therefore records WAV, which the Microsoft model accepts.
 
-AI coding assistants used: OpenAI Codex for the frontend design package. The landing illustration was produced with an image generation tool.
-
 Icons are Lucide (ISC). Fonts are Inter and Noto Nastaliq Urdu from Google Fonts.
 
-## Seeded and mocked
+## Seeded data
 
-- **Seed data** (`backend/seed/seed.sql`): 40 workers, 8 customers, 95 past jobs and 90 reviews, all fictional. Review tags and trust summaries of seeded workers are written by the seed, not by the AI. Seeded accounts cannot sign in.
-- **Demo sign-in**: Firebase test phone numbers, so no SMS is sent. Worker `+92 300 0000001`, customer `+92 300 0000002`, code `123456` for both.
+- **Seed data** (`db/seed.sql`): 40 workers, 8 customers, 95 past jobs and 90 reviews, all fictional. Review tags and trust summaries of seeded workers are written by the seed, not by the AI. Seeded accounts cannot sign in.
 - **Demo location**: the location screens offer "Use G-10, Islamabad", where the seeded workers are.
-- **Spoken prompts** (`web/public/audio/`): generated once with the text-to-speech model, not recorded by a person.
-- **Mock mode**: `VITE_MOCK_API=true` runs the screens on an in-browser mock backend with fictional data. It is off by default.
+- **Spoken prompts** (`public/audio/`): made once with the text-to-speech model, not recorded by a person.
 
 ## Known limitations
 
-- The web app polls every 4 to 5 seconds for new messages and job changes; it does not use the API's WebSocket yet.
+- The screens poll every 4 to 5 seconds for new messages and job changes; there is no push channel.
 - Urdu speech quality was checked with generated speech, not with a wide range of real speakers and accents.
 - Media files are stored on the server's disk.
 - The site is in English and Urdu, but text written by the AI (problem summaries, trust summaries) is English only, and the spoken prompts are Urdu only.

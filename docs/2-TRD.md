@@ -1,29 +1,29 @@
 # 2. Technical Requirements — Roshan Rozgar
 
-Part of the six planning documents in `docs/`. Give all six to your AI coding assistant before asking it to build.
+Part of the five project documents in `docs/`.
 
 | Layer | Choice |
 |---|---|
-| Frontend | React + Vite + TypeScript + Tailwind |
-| Backend | Go, stdlib `net/http`, one binary with two modes: `app api` and `app worker` |
-| Database | Postgres 16, `pgx` + `sqlc` |
-| Queue | `asynq` on Redis (dashboard: `asynqmon`) |
-| Realtime | WebSocket (`coder/websocket`), fan-out through Redis pub/sub |
+| App | Next.js (App Router) + React + TypeScript, plain CSS. One project serves the pages and the REST API |
+| API | Route handlers under `src/app/api`, calling the modules in `src/server` |
+| Database | Postgres 16, `pg` (node-postgres), plain SQL |
+| Queue | BullMQ on Redis |
+| Updates | The open job and job-list screens poll the API every 4 to 5 seconds. There is no WebSocket |
 | Media | Audio/photo files on a Docker volume, served at `/media/*` |
 | Auth | Firebase Auth: phone number + SMS code, Google sign-in, and email + password. The API verifies the Firebase ID token |
 | AI | Vercel AI Gateway, key in `AI_GATEWAY_API_KEY` |
-| Run | `docker compose up` → `web`, `api`, `worker`, `postgres`, `redis`, `asynqmon` |
+| Run | `docker compose up -d --build` → `app` (site + API on port 3000), `worker` (same image, `RUN_WORKER=1`), `postgres`, `redis` |
 
 **AI models**
 
 | Task | Model | Called from |
 |---|---|---|
-| Speech-to-text | A `microsoft/mai-transcribe-2` vs B `google/gemini-3.5-transcribe` — Nouman tests both, winner goes in `STT_MODEL` | `POST https://ai-gateway.vercel.sh/v4/ai/transcription-model` |
+| Speech-to-text | `microsoft/mai-transcribe-2` (`STT_MODEL`), fallback `google/gemini-3.5-transcribe`; comparison in the README | `POST https://ai-gateway.vercel.sh/v4/ai/transcription-model` |
 | Transcript/photo → JSON, review summary | `anthropic/claude-haiku-5.5` | Gateway OpenAI-compatible chat endpoint |
 | Every decision/classification | `typesafe-ai/jev` | Gateway decision HTTP API — read https://vercel.com/docs/ai-gateway/modalities/decision first |
-| Urdu speech for the worker: job summaries and typed customer messages (text-to-speech) | Test `elevenlabs/eleven-v4` and `google/gemini-3.8-flash-tts` for Urdu; winner goes in `TTS_MODEL` | Gateway speech endpoint, from the queue |
+| Urdu speech for the worker: job summaries and typed customer messages (text-to-speech) | `elevenlabs/eleven-v4` (`TTS_MODEL`), fallback `google/gemini-3.8-flash-tts` | Gateway speech endpoint, from the queue |
 
-All AI is plain HTTP from Go in `internal/ai`. No Python service: we call hosted models, we do not run any.
+All AI is plain HTTP (`fetch`) from `src/server/ai`. No Python service: we call hosted models, we do not run any.
 
 **Jev decisions** (if confidence < 0.6, the UI shows an icon picker instead of trusting it)
 - Problem → trade (choice of 5 + `other`), urgency (`now` / `today` / `flexible`)
@@ -32,37 +32,39 @@ All AI is plain HTTP from Go in `internal/ai`. No Python service: we call hosted
 
 **Inline vs queue rule**
 - **Inline** when the result is needed on the current screen: each onboarding answer (a short clip, sent in the background while the next question plays), problem classification.
-- **Queue** when it is not: chat voice-note transcript + price detection, Urdu text and speech for job summaries and typed customer messages, review tags, profile trust summary. Result is pushed over WebSocket.
+- **Queue** when it is not: chat voice-note transcript + price detection, Urdu text and speech for job summaries and typed customer messages, review tags, profile trust summary. The open screen shows the result on its next poll.
 
 **AI pipeline: fixed steps, Jev as the router (no agent framework)**
 - **Shape:** transcribe → Jev decides → the LLM runs only when Jev says it is needed. The steps are known in advance, so they are code, not an agent choosing tools.
-- **Timeouts and retries:** 15s per AI call. Queued steps retry 3 times with backoff (asynq does this); inline steps retry once.
+- **Timeouts and retries:** 15s per AI call. Queued steps retry 3 times with backoff (BullMQ does this); inline steps try the fallback model once.
 - **Fallback model per step:** the losing speech-to-text model backs up the winner; `openai/gpt-6-luna` backs up `claude-haiku-5.5`.
-- **Validation:** LLM JSON is decoded into a Go struct; invalid output gets one retry, then counts as empty fields.
+- **Validation:** LLM JSON is checked field by field against the expected types; invalid output goes to the fallback model, then counts as empty fields.
 - **Human fallback:** low Jev confidence or an empty field never blocks the user; the UI shows an icon picker.
 - **Onboarding is four short questions, not one long recording:** name, work, area, years. The web app plays a recorded question, uploads the answer and immediately plays the next question; the answer is processed meanwhile, so the worker never waits. The client merges each `OnboardAnswer.profile` into its draft and skips a question whose field already arrived. A field still missing is asked once more, then gets an icon picker (trade) or is left empty.
 - **Speech for the worker is prepared ahead, played on demand:** when a job is created or a customer types a message, the queue rewrites the text into short Urdu script (LLM) and generates its audio. Both are stored, so tapping the speaker button plays at once. Nothing auto-plays.
 
-**Caching (Redis, in `internal/platform`)**
+**Caching (Redis)**
 - **Cached:** price range per trade (TTL 5 min); worker rating/jobs-done aggregates (deleted when a review is saved); AI results keyed by a hash of the input, so a retry never pays twice.
 - **Never cached:** worker availability and search results. A stale "free" worker breaks the booking guarantee, so those always read Postgres.
-- **Rate limit:** per-user counter on the AI endpoints (`INCR` + `EXPIRE`), 20 calls a minute, to protect the gateway key.
+- **Rate limits:** Redis token buckets (`src/server/app.ts`): per IP on everything, per user on sign-in, writes, chat and new jobs, and 20 calls a minute per user on the AI endpoints, to protect the gateway key. A daily cap (`AI_DAILY_CAP`) limits gateway calls across the site.
 
 **Queue and streaming**
-- `asynq` is the Go equivalent of Celery: Redis-backed, retries, dashboard. Celery itself is Python-only.
-- No Kafka. Nothing here needs replay or multi-consumer event logs; Redis pub/sub + refetch-on-reconnect covers delivery. Upgrade path: publish job events to a Kafka-compatible log (Redpanda) when a second consumer such as analytics appears.
+- BullMQ: Redis-backed, retries with backoff, duplicate protection by task id. Four task types: `message:transcribe`, `message:speech`, `job:brief`, `review:analyze` (`src/server/platform/queue.ts`).
+- The worker container runs them, five at a time, and finishes running tasks before it stops.
+- No Kafka. Nothing here needs replay or multi-consumer event logs. Upgrade path: publish job events to a Kafka-compatible log (Redpanda) when a second consumer such as analytics appears.
 
 **Auth (Firebase)**
 - **Web:** Firebase JS SDK. `signInWithPhoneNumber(auth, '+92…', new RecaptchaVerifier(auth, el, {size: 'invisible'}))` then `confirmationResult.confirm(code)` for phone; `signInWithPopup(GoogleAuthProvider)` for Google; `signInWithEmailAndPassword` / `createUserWithEmailAndPassword` for password. Call `getIdToken()` before every request (the SDK refreshes it; tokens last one hour).
-- **API:** `identity` verifies the ID token with the Firebase Admin Go SDK (`firebase.google.com/go/v4`, `VerifyIDToken`) using `FIREBASE_PROJECT_ID`, then maps `uid` → `users.firebase_uid`. Name and picture (Google) or the phone number (phone sign-in, stored in `users.phone`) come from the token on first sign-in. All three methods give the same ID token, so the API does not care which was used.
+- **API:** `identity` verifies the ID token with the Firebase Admin SDK (`firebase-admin`, `verifyIdToken`) using `FIREBASE_PROJECT_ID`, then maps `uid` → `users.firebase_uid`. Name and picture (Google) or the phone number (phone sign-in, stored in `users.phone`) come from the token on first sign-in. All three methods give the same ID token, so the API does not care which was used.
 - **Workers: phone number + code on the number pad, or one-tap Google.** Digits only, no reading, so outcome 1 still holds. Customers: phone, Google, or email + password.
 - **SMS limit:** the Firebase project sends at most 10 SMS a day. The demo worker and customer use **Firebase test phone numbers** (console → Authentication → Sign-in method → Phone → test numbers, fixed code, no SMS sent); Google and email cover everyone else when the quota is used up. Say this in the README.
 - **Setup (once, in the Firebase console):** create the project, enable the Phone, Google and Email/Password providers, add the test phone numbers, copy the web config into `.env`. For the phone demo, add the tunnel's domain under Authentication → Settings → Authorized domains, or Google sign-in will be refused.
 
 **Module rule (modular monolith)**
-- `internal/{identity,workers,jobs,reviews,ai}`; each exposes one `Service`. Modules talk only through `Service` methods.
+- `src/server/{identity,workers,jobs,problems,reviews}`; each exposes one `Service` class. Modules talk only through `Service` methods; `src/server/app.ts` builds them and wires their dependencies.
 - Each module owns its tables. One documented exception: the view `available_workers` reads `jobs`.
-- `internal/platform` holds db, redis, WebSocket hub, auth middleware, media upload. `internal/tasks` holds asynq handlers.
+- `src/server/ai` is the AI gateway client. `src/server/platform` holds config, db, redis, auth, rate limits, media upload, errors and the queue client. `src/server/tasks` holds the BullMQ handlers and the worker.
+- `src/app` holds the pages and the API route files; `src/screens` and `src/components` the UI; `src/lib` the browser-side API client, Firebase sign-in and helpers.
 
 **Deliberate shortcuts (say these in Q&A; mark each in code with a `ponytail:` comment)**
 - Media on a local volume. S3-compatible storage when the API runs on more than one host.
@@ -109,7 +111,7 @@ type Problem = { trade: Trade | null; trade_confidence: number; urgency: Urgency
 type Job = { id: number; customer: User; worker: WorkerCard; trade: Trade; description: string;
              urgency: Urgency; photo_url: string | null; status: JobStatus;
              agreed_price: number | null;
-             brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; arrive via job.updated
+             brief_ur: string | null; brief_audio_url: string | null;   // short Urdu summary + its audio; filled in by the queue
              created_at: string; completed_at: string | null; reviewed: boolean };
 type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | 'voice' | 'offer';
                  body: string | null; audio_url: string | null;
@@ -138,15 +140,8 @@ type Message = { id: number; job_id: number; sender_id: number; kind: 'text' | '
 | POST | `/jobs/{id}/status` | `{status: 'in_progress' \| 'completed' \| 'cancelled'}` | `Job` |
 | POST | `/jobs/{id}/review` | multipart: `rating`, optional `audio`, optional `body` | `Review` |
 
-**WebSocket** `GET /api/ws?token=<Firebase ID token>` — server to client only; all writes go through REST.
-After any reconnect the client refetches `GET /jobs/{id}`.
+Also `GET /api/healthz` (no auth): `200` with the Postgres and Redis status, `503` when either is down.
 
-```ts
-type Event =
-  | { type: 'job.created';     data: Job }       // to the worker
-  | { type: 'job.updated';     data: Job }       // to both parties
-  | { type: 'message.created'; data: Message }   // to both parties
-  | { type: 'message.updated'; data: Message };  // transcript, suggested_price, body_ur or speech_url filled in
-```
+**Updates:** there is no push channel. Fields filled in by the queue (transcript, `suggested_price`, `body_ur`, `speech_url`, `brief_ur`, `brief_audio_url`) appear on the next `GET /jobs/{id}` or `GET /jobs`.
 
-**Contract changes:** edit this section and `web/src/contract.ts` in the same PR, tag Humza. Nobody changes a shape silently.
+**Contract changes:** edit this section and `src/contract.ts` in the same PR. Nobody changes a shape silently.

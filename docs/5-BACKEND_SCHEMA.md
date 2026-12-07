@@ -1,6 +1,8 @@
 # 5. Backend Schema — Roshan Rozgar
 
-Part of the six planning documents in `docs/`. Give all six to your AI coding assistant before asking it to build.
+Part of the five project documents in `docs/`.
+
+The same SQL is in `db/schema.sql`, which Postgres runs when the database is first created (see `docker-compose.yml`). Change both together. Demo data is in `db/seed.sql`.
 
 ```sql
 CREATE TABLE users (
