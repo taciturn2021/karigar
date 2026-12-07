@@ -1,0 +1,37 @@
+import { mustPrincipal, type Handler } from "../platform/api";
+import { bearerToken } from "../platform/auth";
+import { badRequest, decodeJSON, json } from "../platform/errors";
+import type { IdentityService, User } from "./service";
+
+// WorkerCardFunc returns the caller's WorkerCard, or null if they have no worker profile.
+// It is injected (see server/app.ts) so identity does not import workers.
+export type WorkerCardFunc = (userId: number) => Promise<unknown>;
+
+async function me(u: User, workerCard: WorkerCardFunc): Promise<Response> {
+  return json(200, { user: u, worker: (await workerCard(u.id)) ?? null });
+}
+
+// POST /api/auth/session {role}. Runs without auth because the user row may not exist yet.
+// An empty body is allowed (an existing user needs no role). Like Go's r.ContentLength != 0, a
+// request has a body when it declares a non-zero Content-Length or is chunked; Next.js hands
+// handlers an empty body stream even when the client sent none.
+export function sessionHandler(ids: IdentityService, workerCard: WorkerCardFunc): Handler<unknown> {
+  return async (req) => {
+    let role = "";
+    const cl = req.headers.get("content-length");
+    if ((cl !== null && cl !== "0") || req.headers.has("transfer-encoding")) {
+      const body = await decodeJSON(req);
+      // Mirrors Go decoding into struct{Role string}: null is fine, other shapes are invalid JSON.
+      if (body !== null && (typeof body !== "object" || Array.isArray(body))) throw badRequest("invalid JSON body");
+      const r = (body as { role?: unknown } | null)?.role;
+      if (r !== undefined && r !== null && typeof r !== "string") throw badRequest("invalid JSON body");
+      role = r ?? "";
+    }
+    return me(await ids.session(bearerToken(req), role), workerCard);
+  };
+}
+
+// GET /api/me (wrapped with auth: true).
+export function meHandler(ids: IdentityService, workerCard: WorkerCardFunc): Handler<unknown> {
+  return async (_req, ctx) => me(await ids.get(mustPrincipal(ctx).userId), workerCard);
+}

@@ -1,0 +1,56 @@
+# The Next.js stack (migration target), separate from docker-compose.yml:
+#   docker compose -f docker-compose.next.yml up --build      -> app http://localhost:3000
+# Own project name, so containers, network and volumes never clash with the Go stack.
+# Postgres and Redis are not published on the host.
+name: roshan-next
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: roshan
+      POSTGRES_PASSWORD: roshan # local development only
+      POSTGRES_DB: roshan
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs only when the pgdata volume is empty. After a schema change: docker compose -f docker-compose.next.yml down -v
+      - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U roshan"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  app:
+    build: ./nextapp
+    image: roshan-next
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://roshan:roshan@postgres:5432/roshan
+      REDIS_ADDR: redis:6379
+      MEDIA_DIR: /media
+      # From the shell, else from .env (e.g. AUTH_DEV=1 docker compose -f docker-compose.next.yml up).
+      AUTH_DEV: ${AUTH_DEV:-}
+    volumes:
+      - media:/media
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  media:
