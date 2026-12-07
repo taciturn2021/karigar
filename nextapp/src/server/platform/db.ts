@@ -16,3 +16,22 @@ export function db(): pg.Pool {
   }
   return g.__rrPool;
 }
+
+// withTx runs fn inside BEGIN ... COMMIT on one pooled client, like pgx.BeginFunc: any error from
+// fn (or from COMMIT) rolls back and is rethrown. The client is always released; one whose
+// ROLLBACK failed is discarded rather than returned to the pool.
+export async function withTx<T>(pool: pg.Pool, fn: (tx: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query("BEGIN");
+    const out = await fn(client);
+    await client.query("COMMIT");
+    return out;
+  } catch (err) {
+    await client.query("ROLLBACK").catch((e: Error) => (broken = e));
+    throw err;
+  } finally {
+    client.release(broken);
+  }
+}

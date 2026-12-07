@@ -74,6 +74,32 @@ export async function decodeJSON(req: Request): Promise<unknown> {
   }
 }
 
+// The Go backend decodes JSON bodies into structs: null or a missing key leaves the zero value,
+// a value of the wrong JSON type is "invalid JSON body", unknown keys are ignored. These helpers
+// read a decoded body the same way.
+const invalidJSON = () => badRequest("invalid JSON body");
+
+// jsonObject is the decoded body as an object (null counts as empty).
+export function jsonObject(v: unknown): Record<string, unknown> {
+  if (v === null) return {};
+  if (typeof v !== "object" || Array.isArray(v)) throw invalidJSON();
+  return v as Record<string, unknown>;
+}
+
+// jsonOpt returns v when it has the given JSON type, null when missing or null.
+export function jsonOpt<T extends "string" | "number" | "boolean">(v: unknown, type: T) {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== type) throw invalidJSON();
+  return v as T extends "string" ? string : T extends "number" ? number : boolean;
+}
+
+// jsonInt is jsonOpt for a whole number.
+export function jsonInt(v: unknown): number | null {
+  const n = jsonOpt(v, "number");
+  if (n !== null && !Number.isInteger(n)) throw invalidJSON();
+  return n;
+}
+
 // pathId parses a positive integer path parameter.
 export function pathId(value: string | undefined, name: string): number {
   const id = /^\+?\d+$/.test(value ?? "") ? Number(value) : 0;

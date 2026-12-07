@@ -1,5 +1,5 @@
 import { mustPrincipal, type Ctx, type Handler } from "../platform/api";
-import { badRequest, decodeJSON, errForbidden, json, pathId } from "../platform/errors";
+import { badRequest, decodeJSON, errForbidden, json, jsonInt as int, jsonObject as object, jsonOpt as opt, pathId } from "../platform/errors";
 import type { LatLng, ProfileInput, WorkersService } from "./service";
 
 // worker wraps a handler so only workers get in (403 forbidden otherwise) and answers 200 with its result.
@@ -11,31 +11,9 @@ function worker<P>(h: (req: Request, userId: number) => Promise<unknown>): Handl
   };
 }
 
-// The Go backend decodes JSON bodies into structs: null or a missing key leaves the zero value,
-// a value of the wrong JSON type is "invalid JSON body", unknown keys are ignored.
-const invalid = () => badRequest("invalid JSON body");
-
-function object(v: unknown): Record<string, unknown> {
-  if (v === null) return {};
-  if (typeof v !== "object" || Array.isArray(v)) throw invalid();
-  return v as Record<string, unknown>;
-}
-
-function opt<T extends "string" | "number" | "boolean">(v: unknown, type: T) {
-  if (v === undefined || v === null) return null;
-  if (typeof v !== type) throw invalid();
-  return v as T extends "string" ? string : T extends "number" ? number : boolean;
-}
-
-function int(v: unknown): number | null {
-  const n = opt(v, "number");
-  if (n !== null && !Number.isInteger(n)) throw invalid();
-  return n;
-}
-
 function strings(v: unknown): string[] {
   if (v === undefined || v === null) return [];
-  if (!Array.isArray(v)) throw invalid();
+  if (!Array.isArray(v)) throw badRequest("invalid JSON body");
   return v.map((s) => opt(s, "string") ?? "");
 }
 

@@ -2,10 +2,10 @@ import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { limits, onboardExtract, tradePriceRange, workerReviews, workerStats } from "../app";
+import { limits, onboardExtract } from "../app";
 import { createApi } from "../platform/api";
 import { Media } from "../platform/media";
-import { testRedis } from "../testutil";
+import { testRedis, noStats, noReviews, noPriceRange } from "../testutil";
 import { onboardHandler } from "./http";
 import { sanitize, WorkersService, type ExtractFunc, type Extracted, type OnboardAnswer } from "./service";
 
@@ -67,9 +67,9 @@ function onboardSvc(extract: ExtractFunc | null) {
     db: null as never,
     media: new Media(dir),
     users: null as never,
-    stats: workerStats,
-    reviews: workerReviews,
-    priceRange: tradePriceRange,
+    stats: noStats,
+    reviews: noReviews,
+    priceRange: noPriceRange,
     extract,
   });
   return { svc, dir };

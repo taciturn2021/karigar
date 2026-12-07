@@ -9,7 +9,9 @@ import { db } from "./platform/db";
 import { Media } from "./platform/media";
 import { clientIP, userKey, writesOnly, type Limiter } from "./platform/ratelimit";
 import { redis } from "./platform/redis";
+import { JobsService } from "./jobs/service";
 import { ProblemsService, type ClassifyFunc } from "./problems/service";
+import { ReviewsService } from "./reviews/service";
 import { WorkersService, type ExtractFunc, type PriceRange, type Review, type Stats } from "./workers/service";
 
 const minute = 60_000;
@@ -24,15 +26,21 @@ export const limits = {
   session: { name: "session", limit: { n: 120, perMs: minute }, key: clientIP },
   // Per user on every write behind auth (applied automatically by withApi({ auth: true })).
   writes: { name: "writes", limit: { n: 300, perMs: minute }, key: writesOnly(userKey) },
-  // Phase 2: attach to POST /api/jobs/[id]/messages (a chat message queues STT/LLM/TTS work).
+  // On POST /api/jobs/[id]/messages (a chat message queues STT/LLM/TTS work).
   chat: { name: "chat", limit: { n: 30, perMs: minute }, key: userKey },
-  // Phase 2: attach to POST /api/jobs (a new job queues LLM + TTS for the brief).
+  // On POST /api/jobs (a new job queues LLM + TTS for the brief).
   newJobs: { name: "jobs", limit: { n: 50, perMs: 10 * minute }, key: userKey },
   // On the inline AI endpoints: POST /api/workers/onboard and POST /api/problems.
   ai: { name: "ai", limit: { n: 20, perMs: minute }, key: userKey },
 } satisfies Record<string, Limiter>;
 
-const g = globalThis as unknown as { __rrIdentity?: IdentityService; __workers?: WorkersService; __problems?: ProblemsService };
+const g = globalThis as unknown as {
+  __rrIdentity?: IdentityService;
+  __workers?: WorkersService;
+  __problems?: ProblemsService;
+  __jobs?: JobsService;
+  __reviews?: ReviewsService;
+};
 
 export function identity(): IdentityService {
   g.__rrIdentity ??= new IdentityService(db(), verifierFromConfig(config()));
@@ -41,14 +49,37 @@ export function identity(): IdentityService {
 
 export const media = () => new Media(config().mediaDir);
 
-// Temporary seams for modules that are not ported yet. Each behaves like the Go backend when the
-// dependency is absent or has no data.
-// Phase 2b seam: review aggregates (reviews.Stats) plus jobs done (jobs.JobsDone) per worker.
-export const workerStats = async (_ids: number[]): Promise<Map<number, Stats>> => new Map();
-// Phase 2b seam: a worker's reviews (reviews.ForWorker).
-export const workerReviews = async (_workerId: number): Promise<Review[]> => [];
-// Phase 2b seam: the price range for a trade (jobs.PriceRange).
-export const tradePriceRange = async (_trade: string): Promise<PriceRange | null> => null;
+// Review aggregates (reviews.stats) merged with jobs done (jobs.jobsDone) per worker. A worker with
+// completed jobs but no reviews gets jobsDone with no rating and no tags.
+export const workerStats = async (ids: number[]): Promise<Map<number, Stats>> => {
+  const st = await reviews().stats(ids);
+  for (const [id, n] of await jobs().jobsDone(ids)) {
+    st.set(id, { ...(st.get(id) ?? { ratingAvg: null, tags: [] }), jobsDone: n });
+  }
+  return st;
+};
+export const workerReviews = (workerId: number): Promise<Review[]> => reviews().forWorker(workerId);
+export const tradePriceRange = (trade: string): Promise<PriceRange | null> => jobs().priceRange(trade);
+
+// Phase 3 seam: the background task queue (Go's platform/queue client). Each function is called
+// at the same point and with the same id as Go's q.JobBrief, q.Transcribe, q.Speech and
+// q.ReviewAnalyze, and currently does nothing. Phase 3 replaces these with real enqueues.
+export const queue = {
+  jobBrief: async (_jobId: number): Promise<void> => {},
+  transcribe: async (_messageId: number): Promise<void> => {},
+  speech: async (_messageId: number): Promise<void> => {},
+  reviewAnalyze: async (_jobId: number): Promise<void> => {},
+};
+
+// enqueue failures are logged, never shown to the user: the write they follow has already succeeded.
+const enqueue = (what: string, fn: (id: number) => Promise<void>) => async (id: number) => {
+  try {
+    await fn(id);
+  } catch (err) {
+    console.error(`enqueue ${what} ${id}:`, err);
+  }
+};
+
 // Phase 3 seam: the onboarding AI (ai.Extract). null means no AI: answers come back empty.
 export const onboardExtract: ExtractFunc | null = null;
 // Phase 3 seam: problem classification (ai.Classify). null means no AI: the trade is null and the
@@ -66,6 +97,32 @@ export function workers(): WorkersService {
     extract: onboardExtract,
   });
   return g.__workers;
+}
+
+export function jobs(): JobsService {
+  g.__jobs ??= new JobsService({
+    db: db(),
+    media: media(),
+    redis: redis(),
+    users: identity(),
+    workers: workers(),
+    reviewed: (ids) => reviews().reviewed(ids),
+    onJobCreated: enqueue("job brief", (id) => queue.jobBrief(id)),
+    onVoiceMessage: enqueue("transcribe", (id) => queue.transcribe(id)),
+    onTextMessage: enqueue("speech", (id) => queue.speech(id)),
+  });
+  return g.__jobs;
+}
+
+export function reviews(): ReviewsService {
+  g.__reviews ??= new ReviewsService({
+    db: db(),
+    media: media(),
+    redis: redis(),
+    jobs: jobs(),
+    onReviewCreated: enqueue("review analyze", (id) => queue.reviewAnalyze(id)),
+  });
+  return g.__reviews;
 }
 
 export function problems(): ProblemsService {

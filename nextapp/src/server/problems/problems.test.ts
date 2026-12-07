@@ -2,10 +2,10 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { limits, problemClassify, tradePriceRange } from "../app";
+import { limits, problemClassify } from "../app";
 import { createApi } from "../platform/api";
 import { Media } from "../platform/media";
-import { testRedis } from "../testutil";
+import { testRedis, noPriceRange } from "../testutil";
 import { describeHandler } from "./http";
 import { ProblemsService, type Classification, type ClassifyFunc, type ProblemInput, type ProblemsDeps } from "./service";
 
@@ -33,7 +33,7 @@ async function run(d: Partial<ProblemsDeps>, r: Request) {
     userLimits: [limits.writes],
   });
   const media = d.media ?? new Media(mkdtempSync(path.join(tmpdir(), "problems-")));
-  const svc = new ProblemsService({ media, classify: problemClassify, priceRange: tradePriceRange, ...d });
+  const svc = new ProblemsService({ media, classify: problemClassify, priceRange: noPriceRange, ...d });
   const res = await withApi(describeHandler(svc), { auth: true, limits: [limits.ai] })(r);
   const text = await res.text();
   return { status: res.status, text, body: JSON.parse(text) };

@@ -1,0 +1,219 @@
+// The whole demo across both roles through the real route files, the withApi wrapper (rate limits
+// and dev-token auth), the app wiring, Postgres and Redis. Ported from the Go cmd/app tests.
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as authSession from "@/app/api/auth/session/route";
+import * as jobDetail from "@/app/api/jobs/[id]/route";
+import * as jobMessages from "@/app/api/jobs/[id]/messages/route";
+import * as offerAccept from "@/app/api/jobs/[id]/offers/[message_id]/accept/route";
+import * as offerReject from "@/app/api/jobs/[id]/offers/[message_id]/reject/route";
+import * as jobReview from "@/app/api/jobs/[id]/review/route";
+import * as jobStatus from "@/app/api/jobs/[id]/status/route";
+import * as jobsRoot from "@/app/api/jobs/route";
+import * as me from "@/app/api/me/route";
+import * as problemsRoute from "@/app/api/problems/route";
+import * as workerDetail from "@/app/api/workers/[id]/route";
+import * as workersMe from "@/app/api/workers/me/route";
+import * as workersOnline from "@/app/api/workers/me/online/route";
+import * as workersRoot from "@/app/api/workers/route";
+import { queue } from "./app";
+import { db } from "./platform/db";
+import { redis } from "./platform/redis";
+import { matchRoute, newSchema } from "./testutil";
+
+type Mod = Record<string, unknown>;
+// The route files by URL pattern; /api/workers/me is listed before /api/workers/:id, as the
+// file-system router prefers the static segment.
+const routes: [string, Mod][] = [
+  ["/api/auth/session", authSession],
+  ["/api/me", me],
+  ["/api/problems", problemsRoute],
+  ["/api/workers", workersRoot],
+  ["/api/workers/me", workersMe],
+  ["/api/workers/me/online", workersOnline],
+  ["/api/workers/:id", workerDetail],
+  ["/api/jobs", jobsRoot],
+  ["/api/jobs/:id", jobDetail],
+  ["/api/jobs/:id/messages", jobMessages],
+  ["/api/jobs/:id/offers/:message_id/accept", offerAccept],
+  ["/api/jobs/:id/offers/:message_id/reject", offerReject],
+  ["/api/jobs/:id/status", jobStatus],
+  ["/api/jobs/:id/review", jobReview],
+];
+
+type Handler = (req: Request, rc: { params: Promise<Record<string, string>> }) => Promise<Response>;
+
+// call sends body as JSON, or as multipart when it is FormData, and parses the JSON answer.
+async function call(method: string, target: string, token: string, body?: unknown): Promise<{ status: number; body: any }> {
+  const url = new URL("http://x" + target);
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = "Bearer " + token;
+  let b: BodyInit | undefined;
+  if (body instanceof FormData) b = body;
+  else if (body !== undefined) {
+    b = JSON.stringify(body);
+    headers["Content-Type"] = "application/json";
+    headers["Content-Length"] = String(Buffer.byteLength(b));
+  }
+  for (const [pattern, mod] of routes) {
+    const params = matchRoute(pattern, url.pathname);
+    if (!params) continue;
+    const h = mod[method] as Handler | undefined;
+    if (!h) throw new Error(`${method} ${url.pathname}: method not exported`);
+    const res = await h(new Request(url, { method, headers, body: b }), { params: Promise.resolve(params) });
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  }
+  throw new Error(`no route for ${url.pathname}`);
+}
+
+function must(res: { status: number; body: any }, want: number, what: string): any {
+  expect(res.status, `${what}: ${JSON.stringify(res.body)}`).toBe(want);
+  return res.body;
+}
+
+function form(fields: Record<string, string>, file?: [string, string, string]) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  if (file) fd.append(file[0], new Blob([file[2]]), file[1]);
+  return fd;
+}
+
+let drop: () => Promise<void>;
+
+beforeAll(async () => {
+  const s = await newSchema();
+  drop = s.drop;
+  // The app reads its settings from the environment when the pool and clients are first created.
+  process.env.DATABASE_URL = s.url;
+  process.env.REDIS_ADDR = process.env.TEST_REDIS_ADDR;
+  process.env.MEDIA_DIR = mkdtempSync(path.join(tmpdir(), "app-"));
+  process.env.AUTH_DEV = "1";
+  delete process.env.FIREBASE_PROJECT_ID;
+  // The app's client uses Redis DB 0, which no other test file touches; start it empty.
+  await redis().flushdb();
+});
+
+afterAll(async () => {
+  await db().end();
+  await redis().quit();
+  await drop();
+});
+
+describe("app", () => {
+  it("full flow", async () => {
+    const queued = {
+      jobBrief: vi.spyOn(queue, "jobBrief"),
+      transcribe: vi.spyOn(queue, "transcribe"),
+      speech: vi.spyOn(queue, "speech"),
+      reviewAnalyze: vi.spyOn(queue, "reviewAnalyze"),
+    };
+    const wTok = "dev:e2e-worker";
+    const cTok = "dev:e2e-customer";
+    const c2Tok = "dev:e2e-customer2";
+
+    // --- Worker signs in, builds a profile, goes online.
+    let obj = must(await call("POST", "/api/auth/session", wTok, { role: "worker" }), 200, "worker session");
+    const workerId: number = obj.user.id;
+    expect(obj.worker).toBeNull();
+    must(
+      await call("PUT", "/api/workers/me", wTok, { name: "Akram", trade: "plumber", skills: ["leaks", "geyser"], years_exp: 12, area: "G-10", lat: 33.6844, lng: 73.0145 }),
+      200,
+      "save profile",
+    );
+    must(await call("PUT", "/api/workers/me/online", wTok, { is_online: true }), 200, "go online");
+
+    // --- Customer signs in and finds the worker nearby.
+    must(await call("POST", "/api/auth/session", cTok, { role: "customer" }), 200, "customer session");
+    let list = must(await call("GET", "/api/workers?trade=plumber&lat=33.6938&lng=73.0652", cTok), 200, "search");
+    expect(list.map((c: { id: number }) => c.id)).toEqual([workerId]);
+    expect(list[0].distance_km).toBeGreaterThan(4); // G-10 to F-8 is about 4.8 km
+    expect(list[0].distance_km).toBeLessThan(6);
+
+    // A customer cannot use worker endpoints, and nobody gets in without a token.
+    must(await call("PUT", "/api/workers/me/online", cTok, { is_online: true }), 403, "customer on worker route");
+    must(await call("GET", "/api/jobs", ""), 401, "no token");
+
+    // --- Customer describes the problem (no AI wired: falls back to the trade picker, never fails).
+    obj = must(await call("POST", "/api/problems", cTok, form({ text: "nalka tapak raha hai" })), 200, "describe problem");
+    expect(obj).toMatchObject({ trade: null, urgency: "now", description: "nalka tapak raha hai" });
+
+    // --- Customer requests the job; its brief is queued.
+    const newJob = { worker_id: workerId, trade: "plumber", description: "Kitchen tap leaking", urgency: "now", lat: 33.6938, lng: 73.0652 };
+    obj = must(await call("POST", "/api/jobs", cTok, newJob), 201, "create job");
+    const jobId: number = obj.id;
+    expect(obj).toHaveProperty("brief_ur", null);
+    expect(queued.jobBrief).toHaveBeenCalledWith(jobId);
+
+    // --- A second customer also requests the worker while they are still free.
+    must(await call("POST", "/api/auth/session", c2Tok, { role: "customer" }), 200, "customer 2 session");
+    const job2: number = must(await call("POST", "/api/jobs", c2Tok, { ...newJob, description: "Geyser not heating" }), 201, "create job 2").id;
+
+    // --- Customer types a message; Urdu text + speech for the worker is queued.
+    obj = must(await call("POST", `/api/jobs/${jobId}/messages`, cTok, { kind: "text", body: "Kab tak pohanch jayen ge?" }), 201, "customer text");
+    expect(obj).toHaveProperty("speech_url", null);
+    expect(obj.body_ur).toBeNull();
+    expect(queued.speech).toHaveBeenCalledWith(obj.id);
+
+    // --- Worker replies with a voice note; its transcript is queued.
+    obj = must(await call("POST", `/api/jobs/${jobId}/messages`, wTok, form({}, ["audio", "note.webm", "fake opus bytes"])), 201, "voice note");
+    expect(obj).toMatchObject({ kind: "voice", body: null });
+    expect(obj.audio_url).toMatch(/^\/media\/audio\//);
+    expect(queued.transcribe).toHaveBeenCalledWith(obj.id);
+
+    // --- Worker makes offers on both jobs; the first customer accepts: booked.
+    const offerId: number = must(await call("POST", `/api/jobs/${jobId}/messages`, wTok, { kind: "offer", offer_price: 1500 }), 201, "offer").id;
+    const offer2: number = must(await call("POST", `/api/jobs/${job2}/messages`, wTok, { kind: "offer", offer_price: 1800 }), 201, "offer 2").id;
+    obj = must(await call("POST", `/api/jobs/${jobId}/offers/${offerId}/accept`, cTok), 200, "accept");
+    expect(obj).toMatchObject({ status: "confirmed", agreed_price: 1500 });
+
+    // --- The second customer's accept now fails: the worker is on another job.
+    obj = must(await call("POST", `/api/jobs/${job2}/offers/${offer2}/accept`, c2Tok), 409, "accept 2");
+    expect(obj).toEqual({ error: "worker_busy", message: "this worker is already on another job" });
+    expect(must(await call("GET", `/api/jobs/${job2}`, c2Tok), 200, "job 2").job.status).toBe("requested");
+
+    // --- The worker is engaged: another customer no longer finds them.
+    list = must(await call("GET", "/api/workers?trade=plumber&lat=33.6938&lng=73.0652", c2Tok), 200, "search while busy");
+    expect(list).toEqual([]);
+
+    // --- Worker does the job; customer reviews it.
+    for (const s of ["in_progress", "completed"]) must(await call("POST", `/api/jobs/${jobId}/status`, wTok, { status: s }), 200, "status " + s);
+    must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ rating: "5", body: "Came in 20 minutes, fixed it properly" })), 201, "review");
+    expect(queued.reviewAnalyze).toHaveBeenCalledWith(jobId);
+    must(await call("POST", `/api/jobs/${jobId}/review`, cTok, form({ rating: "4" })), 409, "second review");
+
+    // --- The next customer sees the trust information.
+    obj = must(await call("GET", `/api/workers/${workerId}`, c2Tok), 200, "worker detail");
+    expect(obj).toMatchObject({ rating_avg: 5, jobs_done: 1 });
+    expect(obj.reviews).toHaveLength(1);
+    obj = must(await call("GET", `/api/jobs/${jobId}`, cTok), 200, "job detail");
+    expect(obj.job.reviewed).toBe(true);
+    expect(obj.messages).toHaveLength(3);
+    obj = must(await call("GET", "/api/me", wTok), 200, "worker /me");
+    expect(obj.worker.available).toBe(true); // free again after completion
+
+    // --- Someone who is not on the job cannot see it.
+    must(await call("GET", `/api/jobs/${jobId}`, c2Tok), 404, "outsider");
+    expect(must(await call("GET", "/api/jobs", c2Tok), 200, "customer 2 jobs").map((j: { id: number }) => j.id)).toEqual([job2]);
+    // Rejecting works for the open job.
+    expect(must(await call("POST", `/api/jobs/${job2}/offers/${offer2}/reject`, c2Tok), 200, "reject").offer_status).toBe("rejected");
+  });
+
+  // The AI-backed chat route has a tight per-user limit; plain writes by the same user do not share it.
+  it("route rate limits", async () => {
+    const tok = "dev:rl-cust";
+    must(await call("POST", "/api/auth/session", tok, { role: "customer" }), 200, "session");
+    // Job 999 does not exist and the body has no kind, so every message fails until the chat bucket (30) runs out.
+    for (let i = 0; i < 30; i++) {
+      expect((await call("POST", "/api/jobs/999/messages", tok, { body: "hi" })).status, `message ${i + 1}`).not.toBe(429);
+    }
+    must(await call("POST", "/api/jobs/999/messages", tok, { body: "hi" }), 429, "31st message");
+    expect((await call("POST", "/api/jobs/999/status", tok, { status: "cancelled" })).status).not.toBe(429);
+    must(await call("GET", "/api/jobs", tok), 200, "list jobs");
+    // New jobs have their own bucket (50 per 10 minutes).
+    for (let i = 0; i < 50; i++) expect((await call("POST", "/api/jobs", tok, {})).status, `job ${i + 1}`).toBe(400);
+    must(await call("POST", "/api/jobs", tok, {}), 429, "51st job");
+  });
+});

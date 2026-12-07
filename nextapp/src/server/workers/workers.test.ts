@@ -2,14 +2,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { limits, tradePriceRange, workerReviews, workerStats } from "../app";
+import { limits } from "../app";
 import { meHandler } from "../identity/http";
 import { IdentityService } from "../identity/service";
 import { createApi } from "../platform/api";
 import type { Principal } from "../platform/auth";
 import { errNotFound } from "../platform/errors";
 import { Media } from "../platform/media";
-import { testDb, testRedis } from "../testutil";
+import { testDb, testRedis, noStats, noReviews, noPriceRange } from "../testutil";
 import { detailHandler, saveProfileHandler, searchHandler, setOnlineHandler } from "./http";
 import { WorkersService, type LatLng, type ProfileInput, type WorkerCard, type WorkersDeps } from "./service";
 
@@ -31,7 +31,7 @@ const input = (trade: string, at: LatLng): ProfileInput => ({
   intro_audio_url: null,
 });
 
-// newEnv builds the service on a fresh schema with the app's empty seams for stats, reviews and
+// newEnv builds the service on a fresh schema with empty stand-ins for stats, reviews and
 // price range (what the Go tests get from nil Deps); mod overrides any dependency.
 async function newEnv(mod: Partial<WorkersDeps> = {}) {
   const db = await testDb();
@@ -48,9 +48,9 @@ async function newEnv(mod: Partial<WorkersDeps> = {}) {
     db,
     media: new Media(mkdtempSync(path.join(tmpdir(), "workers-"))),
     users,
-    stats: workerStats,
-    reviews: workerReviews,
-    priceRange: tradePriceRange,
+    stats: noStats,
+    reviews: noReviews,
+    priceRange: noPriceRange,
     extract: null,
     ...mod,
   });
@@ -245,7 +245,7 @@ describe("detail", () => {
     expect(d).toMatchObject({ available: false, is_online: true });
   });
 
-  it("with the empty seams: reviews [], price_range null, tags []", async () => {
+  it("with empty stand-ins: reviews [], price_range null, tags []", async () => {
     const e = await newEnv();
     const id = await e.worker("plumber", f6, false);
     const raw = JSON.parse(JSON.stringify(await e.svc.detail(id, null)));
