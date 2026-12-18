@@ -123,7 +123,7 @@ export function OwnProfile() {
   const w = s.data
   const tr = TRADES[w.trade]
   return (
-    <Task screen="worker-profile" worker prompt="confirm" wide>
+    <Task screen="worker-profile" worker prompt="profile" wide>
       <div className="profile-strip">
         <span className="avatar large">{initials(w.name)}</span>
         <div className="grow">

@@ -382,7 +382,8 @@ export function JobStatus({ id }: { id: number }) {
                   : <Hero tone="work" icon="Wrench" title={t('Work in progress', 'کام جاری ہے')} hint={t('When the work is finished, press Work complete.', 'کام ختم ہو جائے تو ’کام مکمل‘ دبائیں۔')} />
                 : <Hero tone="done" icon="CheckCheck" title={t('Job complete', 'کام مکمل ہو گیا')} hint={t('Well done. Collect the agreed price from the customer.', 'شاباش! طے شدہ قیمت گاہک سے لے لیں۔')} />
           return (
-            <Task screen={job.status === 'in_progress' ? '21-worker-complete' : '20-worker-job'} worker prompt="done"
+            <Task screen={job.status === 'in_progress' ? '21-worker-complete' : '20-worker-job'} worker
+              prompt={job.status === 'confirmed' ? 'start' : job.status === 'in_progress' ? 'done' : undefined}
               aside={<JobAside job={job} worker />}>
               {sosStatus(job.status) && <SosButton job={sosJob(job, me.user.id)} />}
               <Timeline status={job.status} />

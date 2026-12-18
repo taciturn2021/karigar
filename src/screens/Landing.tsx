@@ -103,7 +103,7 @@ export function Landing() {
     { icon: 'Mic', tag: ['Customer', 'گاہک'], title: ['Describe the problem', 'مسئلہ بتائیں'], text: ['Type or speak. The right trade and a fair price range come back in seconds.', 'لکھیں یا بولیں۔ چند سیکنڈ میں صحیح ہنر اور مناسب قیمت سامنے آ جاتی ہے۔'] },
     { icon: 'MapPin', tag: ['Customer', 'گاہک'], title: ['Pick a worker who is free', 'فارغ کاریگر چنیں'], text: ['Only workers who can come now are listed, nearest first, with ratings from real jobs.', 'صرف وہی کاریگر دکھتے ہیں جو ابھی آ سکتے ہیں، قریب والا پہلے، اصل کاموں کی ریٹنگ کے ساتھ۔'] },
     { icon: 'Banknote', tag: ['Both', 'دونوں'], title: ['Agree the price in chat', 'چیٹ میں قیمت طے کریں'], text: ['Either side sends a price. The job is booked only when the other accepts.', 'کوئی بھی قیمت بھیج سکتا ہے۔ کام تب پکا ہوتا ہے جب دوسرا منظور کرے۔'] },
-    { icon: 'Wrench', tag: ['Worker', 'کاریگر'], title: ['Do the work', 'کام کریں'], text: ['The worker starts and completes the job with one big button each.', 'کاریگر ایک ایک بڑے بٹن سے کام شروع اور مکمل کرتا ہے۔'] },
+    { icon: 'Wrench', tag: ['Worker', 'کاریگر'], title: ['Do the work', 'کام کریں'], text: ['The worker starts the job with a 4-digit code from the customer, then marks it complete with one big button.', 'کاریگر گاہک کے بتائے ہوئے 4 ہندسوں کے کوڈ سے کام شروع کرتا ہے، پھر ایک بڑے بٹن سے مکمل کرتا ہے۔'] },
     { icon: 'Star', tag: ['Customer', 'گاہک'], title: ['Leave a review', 'ریویو دیں'], text: ['Stars, text or a voice note. It helps the next neighbour choose.', 'ستارے، تحریر یا آواز۔ اگلے پڑوسی کو چننے میں مدد ملتی ہے۔'] },
   ]
 
