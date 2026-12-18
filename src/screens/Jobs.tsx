@@ -31,7 +31,7 @@ export function Jobs() {
   const shown = all.filter((j) => fits(filter, j.status))
 
   return (
-    <Task screen={worker ? '25-worker-jobs' : '24-customer-jobs'} worker={worker} prompt="home" wide>
+    <Task screen={worker ? '25-worker-jobs' : '24-customer-jobs'} worker={worker} wide>
       <div className="segment" role="tablist" aria-label={t('Filter jobs', 'کام فلٹر کریں')}>
         {FILTERS.map((f) => (
           <button key={f.key} type="button" role="tab" aria-selected={filter === f.key} className={`button outline ${filter === f.key ? 'selected' : ''}`} onClick={() => setFilter(f.key)}>

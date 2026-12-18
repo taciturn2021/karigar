@@ -43,9 +43,9 @@ Part of the five project documents in `docs/`.
 | Language switch | One button in the header, labelled in the language it switches to (اردو / English). The whole site follows it, including direction (Urdu reads right to left). Until someone chooses, workers get Urdu, and customers and signed-out visitors get English. The choice is remembered on the device separately for workers and for customers, so one never changes the other |
 | Big choice tile | Half-width picture tile, 140px tall, icon + one word; used for role and trade pickers |
 | Number pad | 3×4 grid, 64px keys; used for phone number, SMS code and price offers |
-| Worker card | Photo 56px, name, trade icon, distance, ★ rating, jobs done; whole card is the tap target |
+| Worker card | Photo 56px, name, trade icon, distance, ★ rating (average of quality, punctuality and price), jobs done, "ID verified" and "Team of N" badges when they apply; whole card is the tap target |
 | Trust card | AI summary sentence, tag chips, review list with play buttons |
-| Offer card | Price in 32px digits, "Rs", ✓ (`go`) and ✗ (`stop`) buttons 56px tall; greyed once answered |
+| Offer card | Price in 32px digits, "Rs", ✓ (`go`) and ✗ (`stop`) buttons 56px tall; greyed once answered. On a multi-day job the price is the daily rate, with "per day × days = total" under it; for a team it is one price for the whole team |
 | Message bubble | Customer side: text or transcript, with a play button on voice notes. Worker side: every received bubble has a play button (the customer's voice, or Urdu speech of what they typed) with the Urdu text underneath |
 | Status bar | Four dots: requested → confirmed → in progress → done; current one filled |
 | Online toggle | Full-width 88px switch, `go` when on, `stop` when off, icon changes |
@@ -55,13 +55,13 @@ Part of the five project documents in `docs/`.
 1. **Role pick:** two big choice tiles stacked, worker on top. Nothing else.
 2. **Sign in:** worker frame = speaker button, large digit display with `+92` fixed and the number pad, `go` arrow; the same frame then takes the 6-digit SMS code. Below it a smaller full-width "Continue with Google" button. Customer frame = phone number field, an "or" divider, the Google button, then email and password fields with a sign in / create account toggle. Phone sign-in needs an invisible reCAPTCHA element on the page.
 3. **Voice onboarding:** one question at a time. Large icon for the current question in the centre (person, tools, map pin, calendar), a speaker button to hear it again, mic button low. Four progress dots on top that turn into green ticks as answers are understood. Feedback sits between the question and the mic: "understanding" while the answer is read, then a green "OK" with what was understood, or a red "did not understand, say it again" with what was heard. The mic is disabled while the answer is being read. The next question appears only after the current one is settled.
-4. **Profile confirm:** card with photo placeholder, trade icon, name, area, years as icon + value rows; bottom row ✓ (`go`, wide) and mic (redo, narrow).
+4. **Profile confirm:** card with photo placeholder, trade icon, name, area, years as icon + value rows; below it a minus/plus stepper for team size (people who work together, counting the worker; 1 to 20, starts at 1); bottom row ✓ (`go`, wide) and mic (redo, narrow).
 5. **Worker home:** online toggle on top; below it either an empty "waiting" illustration or the incoming job card (trade icon, distance, two lines of Urdu text, speaker button, open button).
 6. **Describe problem:** text box with mic and camera buttons inside it; after analysis a result card: trade icon, urgency chips, price range, "Find workers" button.
 7. **Worker list:** trade + area header, then worker cards. Empty state with a "widen area" button.
-8. **Worker profile:** photo, name, trade, play-intro button; trust card; price range; sticky "Request this worker" button.
+8. **Worker profile:** photo, name, trade, "ID verified" and "Team of N" badges when they apply, play-intro button; overall rating with bars for quality, punctuality and price; trust card; price range; sticky "Request this worker" button.
 9. **Job chat:** status bar on top; bubbles in the middle; bottom bar = mic button, "Rs" button (opens number pad for an offer), and for the customer a text field. Draw two versions: customer view (text and transcripts) and worker view (play button on every received bubble).
-10. **Complete + review:** worker sees one wide `go` "done" button. Customer sees five large stars and a mic button, then a thank-you state.
+10. **Start, complete + review:** once the price is agreed the customer sees a 4-digit start code; the worker asks for it and types it on a big number pad, and the fourth digit starts the job (a wrong code shakes the boxes and clears them). While working, the worker sees one wide `go` "done" button. During a confirmed or running job both sides see an SOS button. The customer then rates three things (quality of work, punctuality, fair price) with a row of five large stars each, can add a voice note or text, then sees a thank-you state.
 
 ## Urdu audio prompts (`public/audio/`)
 
@@ -75,11 +75,13 @@ Have a native speaker check the wording before recording.
 | `ask-trade.mp3` | آپ کیا کام کرتے ہیں؟ | Aap kya kaam karte hain? |
 | `ask-area.mp3` | آپ کس علاقے میں کام کرتے ہیں؟ | Aap kis ilaqay mein kaam karte hain? |
 | `ask-years.mp3` | آپ کو کتنے سال کا تجربہ ہے؟ | Aap ko kitne saal ka tajurba hai? |
-| `confirm.mp3` | کیا یہ معلومات ٹھیک ہیں؟ ٹھیک ہیں تو سبز بٹن دبائیں۔ دوبارہ بولنے کے لیے مائیک دبائیں۔ | Kya yeh maloomat theek hain? Theek hain to sabz button dabayen. Dobara bolne ke liye mic dabayen. |
+| `confirm.mp3` | کیا یہ معلومات ٹھیک ہیں؟ ساتھ میں اور لوگ بھی کام کرتے ہیں تو پلس کا بٹن دبا کر گنتی بڑھائیں۔ ٹھیک ہیں تو سبز بٹن دبائیں۔ دوبارہ بولنے کے لیے مائیک دبائیں۔ | Kya yeh maloomat theek hain? Saath mein aur log bhi kaam karte hain to plus ka button daba kar ginti barhayen. Theek hain to sabz button dabayen. Dobara bolne ke liye mic dabayen. |
+| `profile.mp3` | یہ آپ کا پروفائل ہے، گاہک یہی دیکھتے ہیں۔ کچھ بدلنا ہو تو پنسل والا بٹن دبائیں۔ | Yeh aap ka profile hai, gaahak yahi dekhte hain. Kuch badalna ho to pencil wala button dabayen. |
 | `home.mp3` | کام لینے کے لیے بٹن آن کریں۔ | Kaam lene ke liye button on karein. |
 | `ring.wav` | (short ringtone, no speech) | Plays when a new job arrives. |
 | `chat.mp3` | بات کرنے کے لیے مائیک دبائیں، بولیں، پھر دوبارہ دبائیں۔ | Baat karne ke liye mic dabayen, bolein, phir dobara dabayen. |
-| `offer.mp3` | قیمت آئی ہے۔ منظور ہے تو سبز بٹن دبائیں۔ | Qeemat aayi hai. Manzoor hai to sabz button dabayen. |
+| `offer.mp3` | اپنی قیمت لکھیں اور سبز بٹن دبائیں۔ کئی دن کا کام ہو تو ایک دن کی قیمت لکھیں۔ | Apni qeemat likhein aur sabz button dabayen. Kayi din ka kaam ho to ek din ki qeemat likhein. |
+| `start.mp3` | گاہک کے پاس پہنچ کر ان سے چار ہندسوں کا کوڈ پوچھیں اور نیچے لکھیں۔ صحیح کوڈ لکھتے ہی کام شروع ہو جائے گا۔ | Gaahak ke paas pohanch kar un se chaar hindson ka code poochein aur neeche likhein. Sahi code likhte hi kaam shuru ho jayega. |
 | `done.mp3` | کام مکمل ہو جائے تو یہ بٹن دبائیں۔ | Kaam mukammal ho jaye to yeh button dabayen. |
 | `error.mp3` | معاف کیجیے، دوبارہ کوشش کریں۔ | Maaf kijiye, dobara koshish karein. |
 | `ok.mp3` | ٹھیک ہے۔ | Theek hai. Plays when an onboarding answer is understood. |

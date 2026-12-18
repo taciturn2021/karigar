@@ -81,6 +81,7 @@ End-to-end tests run against a stack built with dev sign-in:
 ```bash
 AUTH_DEV=1 NEXT_PUBLIC_DEV_AUTH=e2e ADMINS=dev:admin-e2e docker compose up -d --build
 npm run e2e     # Playwright; npx playwright install chromium once, or E2E_CHANNEL=chrome
+AI_LIVE=1 npm run e2e   # also runs e2e/live-ai.e2e.ts: every AI feature against the real models (needs AI_GATEWAY_API_KEY in .env; costs gateway calls)
 ```
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, build and the Vitest suite. It is started by hand only.

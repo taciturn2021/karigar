@@ -67,7 +67,7 @@ export function Onboard() {
         const defined = Object.fromEntries(Object.entries(a.profile).filter(([, v]) => v !== undefined && v !== ''))
         if (asked === 'trade' && a.confidence < 0.6) delete defined.trade // unsure: ask again, then the picker
         latest.current = { ...latest.current, ...defined }
-        if (asked === 'trade' && defined.trade && a.audio_url) intro.current = a.audio_url // only an understood answer becomes the spoken introduction
+        if (defined.trade && a.audio_url) intro.current = a.audio_url // only an understood answer becomes the spoken introduction
         setProfile(latest.current)
         setTranscript(a.transcript)
         return filled(latest.current, asked)
@@ -194,7 +194,8 @@ export function WorkerConfirm() {
   const p = draft.profile
   const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
   const [team, setTeam] = useState<number | null>(null) // null: not touched, the stored size stays
-  useEffect(() => { if (!p.trade) navigate('/worker/onboard', true) }, [p.trade])
+  // Not while saving: the draft is cleared just before the move to /app.
+  useEffect(() => { if (!p.trade && state !== 'saving') navigate('/worker/onboard', true) }, [p.trade, state])
   if (!me || !p.trade) return null
   const trade = p.trade
   // Anything not answered this time keeps the value the profile already has.
