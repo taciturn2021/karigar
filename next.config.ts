@@ -20,6 +20,7 @@ const nextConfig: NextConfig = {
       { source: "/worker", destination: "/worker/login", permanent: true },
       { source: "/find", destination: "/app/find", permanent: true },
       { source: "/jobs", destination: "/app/jobs", permanent: true },
+      { source: "/favicon.ico", destination: "/favicon.svg", permanent: true },
     ];
   },
 };
