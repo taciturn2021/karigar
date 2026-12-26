@@ -38,7 +38,7 @@ export function WorkerProfile({ id }: { id: number }) {
     if (draft.lat === null || draft.lng === null) return
     setState('sending')
     try {
-      const job = await api.createJob({ worker_id: w.id, trade: w.trade, description: draft.description || t(`${tr.en} needed`, `${tr.ur} کا کام چاہیے`), urgency: draft.urgency, lat: draft.lat, lng: draft.lng, days: draft.days })
+      const job = await api.createJob({ worker_id: w.id, trade: w.trade, description: draft.description || t(`${tr.en} needed`, `${tr.ur} کا کام چاہیے`), urgency: draft.urgency, lat: draft.lat, lng: draft.lng, days: draft.days, photo_url: draft.photo_url ?? undefined })
       navigate(`/app/jobs/${job.id}`)
     } catch (e) {
       setState(isWorkerBusy(e) ? 'busy' : 'error')

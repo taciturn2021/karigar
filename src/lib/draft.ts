@@ -7,6 +7,7 @@ export type ProblemDraft = {
   trade_confidence: number
   urgency: Urgency
   price_range: PriceRange
+  photo_url: string | null // the photo sent with the problem, already uploaded
   lat: number | null
   lng: number | null
   radius_km: number
@@ -35,7 +36,7 @@ function store<T>(key: string, empty: T) {
 }
 
 export const problemDraft = store<ProblemDraft>('karigar:problem', {
-  description: '', trade: null, trade_confidence: 0, urgency: 'now', price_range: null, lat: null, lng: null, radius_km: 5, days: 1, teams: false,
+  description: '', trade: null, trade_confidence: 0, urgency: 'now', price_range: null, photo_url: null, lat: null, lng: null, radius_km: 5, days: 1, teams: false,
 })
 export const onboardDraft = store<OnboardDraft>('karigar:onboard', { profile: {}, intro_audio_url: null, lat: null, lng: null })
 

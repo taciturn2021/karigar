@@ -200,6 +200,11 @@ export function JobCard({ job, worker = false }: { job: Job; worker?: boolean })
           {job.brief_ur && <p className="urdu-message">{job.brief_ur}</p>}
         </>
       ) : job.description && <p className="muted" dir="auto">{job.description}</p>}
+      {job.photo_url && (
+        <a href={job.photo_url} target="_blank" rel="noopener">
+          <img className="card-preview" src={job.photo_url} alt={t('Photo of the problem', 'مسئلے کی تصویر')} />
+        </a>
+      )}
     </section>
   )
 }
