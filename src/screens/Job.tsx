@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Hero } from '../components/Hero'
 import { SosButton } from '../components/Sos'
 import { Icon } from '../components/Icon'
@@ -69,6 +69,35 @@ function Bubble({ m, mine, worker }: { m: Message; mine: boolean; worker: boolea
       {m.body ? <p className="caption" dir="auto">{m.body}</p> : m.kind === 'voice' && !worker && <p className="caption muted">{t('Transcript is processing', 'آواز کو لکھا جا رہا ہے')}</p>}
       <time className="digits">{time}</time>
     </div>
+  )
+}
+
+/** A price the speaker said in their own voice note, ready to send as an offer with one tap. */
+function SpokenPrice({ price, job, onDone }: { price: number; job: Job; onDone: () => void }) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  // It appears a few seconds after the voice note, often below the visible part of the chat.
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => { button.current?.scrollIntoView({ block: 'center' }) }, []) // braces: newer browsers return a promise, which React would call as a cleanup
+  async function send() {
+    setBusy(true)
+    try {
+      await api.sendOffer(job.id, price)
+      toast(t('Offer sent. Waiting for a reply.', 'قیمت بھیج دی۔ جواب کا انتظار کریں۔'))
+      onDone()
+    } catch {
+      // The reason is already on screen: api.ts announces every failed action.
+    } finally {
+      setBusy(false)
+    }
+  }
+  const amount = price.toLocaleString('en-PK')
+  return (
+    <button ref={button} className="button full" type="button" disabled={busy} onClick={send}>
+      <Icon name={busy ? 'LoaderCircle' : 'Banknote'} />{job.days > 1
+        ? t(`Offer ${rupees(price)} per day`, `${amount} روپے روزانہ کی پیشکش بھیجیں`)
+        : t(`Offer ${rupees(price)}`, `${amount} روپے کی پیشکش بھیجیں`)}
+    </button>
   )
 }
 
@@ -143,6 +172,9 @@ export function Chat({ id }: { id: number }) {
           </Task>
         )
         const open = isActive(job.status)
+        // Only the newest price the person said, and only until they send an offer after it.
+        const said = job.status !== 'requested' ? undefined
+          : messages.filter((m) => m.sender_id === me.user.id && (m.kind === 'offer' || m.suggested_price)).at(-1)
         async function send(e: FormEvent) {
           e.preventDefault()
           if (!text.trim()) return
@@ -187,7 +219,12 @@ export function Chat({ id }: { id: number }) {
                   else if (e) toast(t('That didn’t go through. Try again.', 'نہیں ہو سکا۔ دوبارہ کوشش کریں۔'))
                   else reload()
                 }} />
-              : <Bubble key={m.id} m={m} mine={m.sender_id === me.user.id} worker={worker} />)}
+              : (
+                <Fragment key={m.id}>
+                  <Bubble m={m} mine={m.sender_id === me.user.id} worker={worker} />
+                  {m.id === said?.id && m.suggested_price && <SpokenPrice price={m.suggested_price} job={job} onDone={reload} />}
+                </Fragment>
+              ))}
             {sendError && <Alert tone="error" title={t('Message not sent', 'پیغام نہیں گیا')} text={worker ? t('Try again.', 'دوبارہ کوشش کریں۔') : t('Your message is kept. Try again.', 'آپ کا پیغام محفوظ ہے۔ دوبارہ کوشش کریں۔')} />}
             {rec.state === 'denied' && <Alert tone="error" title={t('Microphone blocked. Allow the microphone.', 'مائیک بند ہے۔ مائیک کی اجازت دیں۔')} />}
             {open ? (

@@ -220,3 +220,69 @@ test.describe('onboarding screen by voice', () => {
     await expect(page).toHaveURL(/\/app$/)
   })
 })
+
+// The demo itself: customer and worker each speak into their own phone. Two browsers, because Chromium's
+// fake microphone plays one file for the whole browser.
+test('a whole booking by voice: spoken problem, spoken price, one-tap offer', async ({ playwright, request, baseURL }) => {
+  await prepare(request)
+  await call(request, 'worker', 'PUT', '/workers/me/online', { is_online: true })
+  const origin = new URL(baseURL!).origin
+  const open = async (file: string) => {
+    const b = await playwright.chromium.launch({ channel: process.env.E2E_CHANNEL || undefined, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${fixture(file)}`] })
+    const page = await (await b.newContext({ viewport: PHONE, baseURL, permissions: ['microphone'] })).newPage()
+    return { b, page, problems: watch(page, origin) }
+  }
+  const [cust, work] = await Promise.all([open('problem-leak.wav'), open('chat-price.wav')])
+  const c = cust.page
+  const w = work.page
+  const shot = (p: typeof c, name: string) => p.screenshot({ path: test.info().outputPath(`${name}.png`) })
+  try {
+    await c.goto('/login')
+    await phoneSignIn(c)
+    await expect(c).toHaveURL(/\/app$/)
+    await c.goto('/app/find')
+    await c.getByRole('button', { name: 'Record your problem' }).click()
+    await c.waitForTimeout(9_000) // a loop and a half of the recording, so one whole sentence is in it
+    await c.getByRole('button', { name: 'Stop recording' }).click()
+    await timed('spoken problem on screen', () => expect(c.getByRole('heading', { name: 'Check your request' })).toBeVisible({ timeout: 60_000 }))
+    await expect(c.getByRole('heading', { name: 'Plumber' })).toBeVisible()
+    await shot(c, '1-problem')
+    await c.getByRole('link', { name: 'Find available workers' }).click()
+    const useMap = c.getByRole('button', { name: 'Use this location' })
+    const useG10 = c.getByRole('button', { name: 'Use G-10, Islamabad instead' })
+    await expect(useMap.or(useG10)).toBeVisible()
+    await shot(c, '2-map')
+    await (await useG10.isVisible() ? useG10 : useMap).click()
+    await expect(c.locator('a.worker-link').first()).toBeVisible()
+    await shot(c, '3-workers')
+    await c.locator('a.worker-link', { hasText: 'Test Plumber' }).click()
+    await c.getByRole('button', { name: 'Request this worker' }).click()
+    await expect(c).toHaveURL(/\/app\/jobs\/\d+$/)
+    const id = c.url().split('/').pop()
+
+    await w.goto('/worker/login')
+    await phoneSignIn(w)
+    await expect(w).toHaveURL(/\/app$/)
+    await w.goto(`/app/jobs/${id}`)
+    await w.getByRole('button', { name: 'بول کر پیغام دیں' }).click()
+    await w.waitForTimeout(8_000)
+    await w.getByRole('button', { name: 'روکیں اور آواز بھیجیں' }).click()
+    const offer = w.getByRole('button', { name: /روپے کی پیشکش بھیجیں/ })
+    await timed('spoken price -> offer button', () => expect(offer).toContainText('1,500', { timeout: 60_000 }))
+    await expect(offer).toBeInViewport()
+    await expect(w.locator('.bubble.mine')).not.toContainText('₹')
+    await shot(w, '4-spoken-price')
+    await offer.click()
+    const accept = c.getByRole('button', { name: 'Accept price' })
+    await expect(accept).toBeVisible({ timeout: 20_000 })
+    await accept.scrollIntoViewIfNeeded()
+    await shot(c, '5-offer')
+    await accept.click()
+    await expect(c.locator('.start-code-digits')).toBeVisible()
+    await shot(c, '6-code')
+    await call(request, 'customer', 'POST', `/jobs/${id}/status`, { status: 'cancelled' })
+    expect([...cust.problems, ...work.problems]).toEqual([])
+  } finally {
+    await Promise.all([cust.b.close(), work.b.close()])
+  }
+})

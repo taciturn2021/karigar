@@ -68,7 +68,7 @@ export const api = {
   listWorkers: (q: { trade: Trade; lat: number; lng: number; radius_km: number; teams?: boolean }) =>
     http<WorkerCard[]>('GET', `/workers?trade=${q.trade}&lat=${q.lat}&lng=${q.lng}&radius_km=${q.radius_km}${q.teams ? '&team=1' : ''}`),
   getWorker: (id: number) => http<WorkerDetail>('GET', `/workers/${id}`),
-  analyzeProblem: (p: { text?: string; audio?: Blob }) => http<Problem>('POST', '/problems', form(p)),
+  analyzeProblem: (p: { text?: string; audio?: Blob; photo?: Blob }) => http<Problem>('POST', '/problems', form(p)),
   createJob: (j: NewJob) => http<Job>('POST', '/jobs', j),
   listJobs: () => http<Job[]>('GET', '/jobs'),
   getJob: (id: number) => http<{ job: Job; messages: Message[]; price_range: PriceRange }>('GET', `/jobs/${id}`),

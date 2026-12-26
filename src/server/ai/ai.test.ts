@@ -1,7 +1,7 @@
 // Gateway client and Urdu helpers against a fake gateway.
 import { describe, expect, it } from "vitest";
 import { audioFile, chatReply, newTest } from "./fakegateway";
-import { hasPrice, isUrdu, jobBrief, parsePrice, reviewTags, speak, transcribe, urduMessage } from "./urdu";
+import { hasPrice, isUrdu, jobBrief, pakistaniRupees, parsePrice, reviewTags, speak, transcribe, urduMessage } from "./urdu";
 
 describe("ai", () => {
   it("transcribe sends the Urdu locale and falls back on webm", async () => {
@@ -46,6 +46,12 @@ describe("ai", () => {
   it("urduMessage keeps sector codes", () => {
     expect(isUrdu("کام G-10 میں ہے، 2 کلومیٹر دور۔"), "a Latin sector code in Urdu text is valid output").toBe(true);
     expect(isUrdu("नया काम आया है"), "Devanagari is not Urdu").toBe(false);
+  });
+
+  it("pakistaniRupees replaces the Indian rupee sign", () => {
+    expect(pakistaniRupees("میں یہ کام ₹1500 میں کر دوں گا۔")).toBe("میں یہ کام 1500 روپے میں کر دوں گا۔");
+    expect(pakistaniRupees("₹ 1,500 روپے اور ₹200.")).toBe("1,500 روپے اور 200 روپے.");
+    expect(pakistaniRupees("پندرہ سو روپے")).toBe("پندرہ سو روپے");
   });
 
   it("parsePrice", () => {

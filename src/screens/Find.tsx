@@ -9,12 +9,13 @@ import { api } from '../lib/api'
 import { useRecorder } from '../lib/audio'
 import { DEFAULT_LOCATION, locate, problemDraft } from '../lib/draft'
 import { useT } from '../lib/i18n'
+import { toJpeg } from '../lib/photo'
 import { Link, navigate } from '../lib/router'
 import { useLoad, useRole } from '../lib/session'
 import { initials, km, rupees, TRADES, URGENCY } from '../lib/trades'
 
 function applyProblem(p: Analysis) {
-  problemDraft.set({ description: p.description, trade: p.trade, trade_confidence: p.trade_confidence, urgency: p.urgency, price_range: p.price_range, days: 1 })
+  problemDraft.set({ description: p.description, trade: p.trade, trade_confidence: p.trade_confidence, urgency: p.urgency, price_range: p.price_range, photo_url: p.photo_url, days: 1 })
   navigate('/app/find/confirm')
 }
 
@@ -24,17 +25,32 @@ export function Problem() {
   const [text, setText] = useState(problemDraft.get().description)
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [empty, setEmpty] = useState(false)
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
+  const [photoError, setPhotoError] = useState(false)
+  // The preview's URL is released when the photo changes or the screen closes.
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
 
   async function analyze(input: { text?: string; audio?: Blob }) {
     setState('loading')
     try {
-      applyProblem(await api.analyzeProblem(input))
+      applyProblem(await api.analyzeProblem({ ...input, photo: photo?.file }))
     } catch {
       setState('error')
     }
   }
   const rec = useRecorder((audio) => analyze({ audio }))
   const recording = rec.state === 'recording'
+  async function pick(f: File | undefined) {
+    if (!f) return
+    try {
+      const file = await toJpeg(f)
+      setPhoto({ file, url: URL.createObjectURL(file) })
+      setPhotoError(false)
+      setEmpty(false)
+    } catch {
+      setPhotoError(true)
+    }
+  }
 
   if (!me) return null
   if (state === 'loading') return (
@@ -51,21 +67,33 @@ export function Problem() {
           <textarea id="problem" placeholder={t('For example: My AC is running but not cooling.', 'مثلاً: میرا اے سی چل رہا ہے مگر ٹھنڈا نہیں کر رہا۔')} value={text}
             aria-invalid={empty} aria-describedby={empty ? 'problem-error' : undefined}
             onChange={(e) => { setText(e.target.value); setEmpty(false); problemDraft.set({ description: e.target.value }) }} />
-          {empty && <span className="field-error" id="problem-error">{t('Describe the problem, or hold the mic and speak.', 'مسئلہ لکھیں، یا مائیک دبا کر بولیں۔')}</span>}
+          {empty && <span className="field-error" id="problem-error">{t('Describe the problem, tap the mic and speak, or add a photo.', 'مسئلہ لکھیں، مائیک دبا کر بولیں، یا تصویر لگائیں۔')}</span>}
         </label>
         <div className="row between">
           <span className="note">{recording ? t('Recording… tap again to finish', 'ریکارڈنگ ہو رہی ہے… ختم کرنے کے لیے دوبارہ دبائیں') : t('Or tap the mic and speak', 'یا مائیک دبا کر بولیں')}</span>
           <button className={`mic ${recording ? 'recording' : ''}`} type="button" aria-pressed={recording}
             aria-label={recording ? t('Stop recording', 'ریکارڈنگ روکیں') : t('Record your problem', 'اپنا مسئلہ ریکارڈ کریں')} onClick={rec.toggle}><Icon name="Mic" /></button>
         </div>
+        <label className="button outline full photo-pick">
+          <Icon name="Camera" />{photo ? t('Change the photo', 'تصویر بدلیں') : t('Add a photo', 'تصویر لگائیں')}
+          <input type="file" accept="image/*" aria-describedby={photoError ? 'photo-error' : undefined}
+            onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+        </label>
+        {photoError && <span className="field-error" id="photo-error" role="alert">{t('This photo could not be opened. Try another one.', 'یہ تصویر نہیں کھل سکی۔ کوئی اور تصویر لگائیں۔')}</span>}
+        {photo && (
+          <>
+            <img className="card-preview" src={photo.url} alt={t('Your photo of the problem', 'مسئلے کی تصویر')} />
+            <button className="button ghost" type="button" onClick={() => setPhoto(null)}><Icon name="X" />{t('Remove the photo', 'تصویر ہٹائیں')}</button>
+          </>
+        )}
       </div>
-      <button className="button full" type="button" onClick={() => (text.trim() ? analyze({ text: text.trim() }) : setEmpty(true))}>
+      <button className="button full" type="button" onClick={() => (text.trim() || photo ? analyze({ text: text.trim() || undefined }) : setEmpty(true))}>
         <Icon name="ArrowRight" />{t('Find the right trade', 'صحیح کاریگر ڈھونڈیں')}
       </button>
       <div className="divider" />
       <div className="stack-sm">
         <h2>{t('Know who you need?', 'معلوم ہے کون چاہیے؟')}</h2>
-        <TradeGrid onPick={(trade) => { problemDraft.set({ trade, trade_confidence: 1, price_range: null, days: 1 }); navigate('/app/find/confirm') }} />
+        <TradeGrid onPick={(trade) => { problemDraft.set({ trade, trade_confidence: 1, price_range: null, photo_url: null, days: 1 }); navigate('/app/find/confirm') }} />
       </div>
     </Task>
   )
@@ -105,6 +133,7 @@ export function ProblemConfirm() {
           <button className="icon-button" type="button" aria-label={t('Change trade', 'کام بدلیں')} onClick={() => setPicking(true)}><Icon name="Pencil" /></button>
         </div>
         {draft.description && <p dir="auto">{draft.description}</p>}
+        {draft.photo_url && <img className="card-preview" src={draft.photo_url} alt={t('Your photo of the problem', 'مسئلے کی تصویر')} />}
       </section>
       <div className="stack-sm">
         <h3>{t('How urgent is it?', 'کتنی جلدی چاہیے؟')}</h3>

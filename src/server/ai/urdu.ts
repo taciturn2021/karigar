@@ -35,8 +35,13 @@ export async function transcribe(g: Gateway, file: string): Promise<string> {
     }
   }
   if (hasDevanagari(text)) text = await toUrduScript(g, text);
-  return text;
+  return pakistaniRupees(text);
 }
+
+// pakistaniRupees writes amounts the way people here do: the speech model sometimes puts the Indian
+// rupee sign in front of a spoken price ("₹1500" -> "1500 روپے").
+export const pakistaniRupees = (text: string) =>
+  text.replace(/₹\s*(\d+(?:[.,]\d+)*)(?:\s*روپے)?/g, "$1 روپے").replaceAll("₹", "روپے");
 
 const transliteratePrompt = `Rewrite this Hindustani text from Devanagari into Urdu (Perso-Arabic) script.
 Same words, same meaning: do not translate, add or drop anything. Keep digits and Latin words as they are.
